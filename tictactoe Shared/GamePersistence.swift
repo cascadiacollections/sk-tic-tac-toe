@@ -47,6 +47,24 @@ public struct LifetimeStats: Codable, Sendable, Equatable {
         self.draws = draws
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case xWins, oWins, draws
+    }
+
+    /// Decodes stats, rejecting negative counts as corrupt.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let xWins = try container.decode(Int.self, forKey: .xWins)
+        let oWins = try container.decode(Int.self, forKey: .oWins)
+        let draws = try container.decode(Int.self, forKey: .draws)
+        guard xWins >= 0, oWins >= 0, draws >= 0 else {
+            throw DecodingError.dataCorrupted(
+                .init(codingPath: decoder.codingPath, debugDescription: "Negative lifetime stats")
+            )
+        }
+        self.init(xWins: xWins, oWins: oWins, draws: draws)
+    }
+
     public var totalGames: Int { xWins + oWins + draws }
 }
 

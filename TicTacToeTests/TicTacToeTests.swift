@@ -788,6 +788,102 @@ final class GameLogicTests {
         #expect(restored == nil, "Restore should fail when bitboard contains out-of-range bits")
     }
 
+    @Test("Snapshot restore returns nil for huge or unsupported board sizes instead of crashing")
+    func testSnapshotRestoreFailsForHugeBoardSize() {
+        for size in [-1, 8, 4_294_967_296, Int.max, Int.min] {
+            let snap = GameSnapshot(boardSize: size, xBoard: 0, oBoard: 0, currentPlayer: .x, gameState: .ongoing)
+            #expect(GameLogic.restored(from: snap) == nil, "Restore should fail for boardSize \(size)")
+            #expect(GameLogic(boardSize: size) == nil, "Init should fail for boardSize \(size)")
+        }
+    }
+
+    @Test("Corrupt saved game with a huge board size decodes but does not restore")
+    func testPersistedGameWithHugeBoardSizeIsRejected() throws {
+        let json = """
+        {"snapshot":{"boardSize":4294967296,"xBoard":0,"oBoard":0,"currentPlayer":1,
+        "gameState":{"ongoing":{}},"moveHistory":[]},"xWins":0,"oWins":0,"draws":0}
+        """
+        let persisted = try JSONDecoder().decode(PersistedGame.self, from: Data(json.utf8))
+        #expect(persisted.isInProgress)
+        #expect(GameLogic.restored(from: persisted.snapshot) == nil)
+    }
+
+    @Test("Snapshot restore rejects a state that doesn't match the replayed moves")
+    func testSnapshotRestoreRejectsInconsistentState() {
+        // X completed the top row, but the snapshot claims the game is ongoing with O to move.
+        let history = [
+            MoveRecord(row: 0, col: 0, player: .x),
+            MoveRecord(row: 1, col: 1, player: .o),
+            MoveRecord(row: 0, col: 1, player: .x),
+            MoveRecord(row: 0, col: 2, player: .x)
+        ]
+        let snap = GameSnapshot(
+            boardSize: 3,
+            xBoard: 0b111,
+            oBoard: 1 << 4,
+            currentPlayer: .o,
+            gameState: .ongoing,
+            moveHistory: history
+        )
+        #expect(GameLogic.restored(from: snap) == nil, "Restore should fail when X moved twice in a row")
+    }
+
+    @Test("Snapshot restore rejects move history that doesn't match the board")
+    func testSnapshotRestoreRejectsMismatchedHistory() {
+        // Same length as the pieces on the board, but both records point at an empty cell.
+        let bogus = [MoveRecord(row: 2, col: 2, player: .x), MoveRecord(row: 2, col: 2, player: .x)]
+        let snap = GameSnapshot(
+            boardSize: 3,
+            xBoard: 0b1,
+            oBoard: 0b10,
+            currentPlayer: .x,
+            gameState: .ongoing,
+            moveHistory: bogus
+        )
+        #expect(GameLogic.restored(from: snap) == nil)
+
+        let outOfRange = [MoveRecord(row: 99, col: -5, player: .x)]
+        let snap2 = GameSnapshot(
+            boardSize: 3,
+            xBoard: 0b1,
+            oBoard: 0,
+            currentPlayer: .o,
+            gameState: .ongoing,
+            moveHistory: outOfRange
+        )
+        #expect(GameLogic.restored(from: snap2) == nil)
+    }
+
+    @Test("Snapshot restore rejects a wrong current player or game state")
+    func testSnapshotRestoreRejectsWrongTurnOrState() throws {
+        let logic = try #require(GameLogic(boardSize: 3))
+        makeMoves(logic, moves: [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2)])
+        let won = logic.snapshot()
+        #expect(GameLogic.restored(from: won) != nil)
+
+        let claimsOngoing = GameSnapshot(
+            boardSize: 3,
+            xBoard: won.xBoard,
+            oBoard: won.oBoard,
+            currentPlayer: won.currentPlayer,
+            gameState: .ongoing,
+            moveHistory: won.moveHistory
+        )
+        #expect(GameLogic.restored(from: claimsOngoing) == nil)
+
+        logic.undo()
+        let ongoing = logic.snapshot()
+        let wrongTurn = GameSnapshot(
+            boardSize: 3,
+            xBoard: ongoing.xBoard,
+            oBoard: ongoing.oBoard,
+            currentPlayer: .o,
+            gameState: .ongoing,
+            moveHistory: ongoing.moveHistory
+        )
+        #expect(GameLogic.restored(from: wrongTurn) == nil)
+    }
+
     // MARK: - Persistence Tests
 
     @Test("GamePersistence saves and loads an in-progress game")
@@ -843,6 +939,20 @@ final class GameLogicTests {
             UserDefaults.standard.data(forKey: GamePersistence.storageKey) == nil,
             "Corrupt persisted games should be removed from storage"
         )
+    }
+
+    @Test("Negative lifetime stats are rejected and load as zero")
+    func testNegativeLifetimeStatsAreRejected() {
+        resetPersistenceStores()
+        defer { resetPersistenceStores() }
+
+        let data = Data(#"{"xWins":-5,"oWins":0,"draws":0}"#.utf8)
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(LifetimeStats.self, from: data)
+        }
+
+        UserDefaults.standard.set(data, forKey: StatsStore.storageKey)
+        #expect(StatsStore.load() == LifetimeStats(), "Corrupt stats should load as zero")
     }
 
     @Test("StatsStore records outcomes and rolls them back without going negative")
