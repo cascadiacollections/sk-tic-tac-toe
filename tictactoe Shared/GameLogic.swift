@@ -95,6 +95,9 @@ public final class GameLogic {
 
     // MARK: - Public State
 
+    /// Board sizes the 64-bit bitboards can hold (7×7 = 49 cells; 8×8 would need 64 + sign bit).
+    public static let supportedBoardSizes = 1...7
+
     /// The size of the board (NxN).
     public let boardSize: Int
 
@@ -124,7 +127,8 @@ public final class GameLogic {
     ///   (boards larger than 7×7 exceed the 64-bit integer used for bitboard storage).
     /// - Returns: `nil` if `boardSize` is out of range.
     public init?(boardSize: Int = 3) {
-        guard boardSize >= 1, boardSize * boardSize < Int.bitWidth else {
+        // Range check first: `boardSize * boardSize` overflows (and traps) for huge values.
+        guard Self.supportedBoardSizes.contains(boardSize) else {
             Self.log.error("Initialization failed: boardSize \(boardSize) out of range 1…7")
             return nil
         }
@@ -262,48 +266,36 @@ public final class GameLogic {
 
     /// Restores a `GameLogic` from a previously captured snapshot.
     ///
-    /// Validates that bitboards don't overlap, fit within the board, and that
-    /// the move history length matches the number of placed pieces.
+    /// Rebuilds the game by replaying `moveHistory` through `makeMove` on a fresh
+    /// board, then requires the result to match the snapshot exactly: both
+    /// bitboards, the current player and the game state. Every move must be in
+    /// bounds, on an empty cell, by the player whose turn it was, and before the
+    /// game ended.
     /// - Returns: `nil` if the snapshot is invalid or corrupt.
     public static func restored(from snapshot: GameSnapshot) -> GameLogic? {
-        guard let instance = GameLogic(boardSize: snapshot.boardSize) else {
+        guard supportedBoardSizes.contains(snapshot.boardSize),
+              let instance = GameLogic(boardSize: snapshot.boardSize) else {
+            log.error("Snapshot rejected: boardSize \(snapshot.boardSize) out of range 1…7")
+            return nil
+        }
+        guard snapshot.moveHistory.count <= snapshot.boardSize * snapshot.boardSize else {
+            log.error("Snapshot rejected: moveHistory longer than the board")
             return nil
         }
 
-        let xBoard = Int(Int64(bitPattern: snapshot.xBoard))
-        let oBoard = Int(Int64(bitPattern: snapshot.oBoard))
-        let validMask = instance.fullBoardMask
+        for (index, move) in snapshot.moveHistory.enumerated() {
+            guard move.player == instance.currentPlayer,
+                  instance.makeMove(row: move.row, col: move.col) == .success else {
+                log.error("Snapshot rejected: move \(index) cannot be replayed")
+                return nil
+            }
+        }
 
-        guard xBoard >= 0, oBoard >= 0 else {
-            log.error("Snapshot rejected: negative bitboard value")
-            return nil
-        }
-        guard (xBoard & oBoard) == 0 else {
-            log.error("Snapshot rejected: overlapping bitboards")
-            return nil
-        }
-        guard ((xBoard | oBoard) & ~validMask) == 0 else {
-            log.error("Snapshot rejected: bits outside valid board mask")
+        guard instance.snapshot() == snapshot else {
+            log.error("Snapshot rejected: replayed moves don't match the stored board or state")
             return nil
         }
 
-        let pieceCount = xBoard.nonzeroBitCount + oBoard.nonzeroBitCount
-        guard snapshot.moveHistory.count == pieceCount else {
-            log.error(
-                "Snapshot rejected: moveHistory count (\(snapshot.moveHistory.count)) != piece count (\(pieceCount))"
-            )
-            return nil
-        }
-
-        instance.xBoard = xBoard
-        instance.oBoard = oBoard
-        instance.currentPlayer = snapshot.currentPlayer
-        instance.gameState = snapshot.gameState
-        instance.moveHistory = snapshot.moveHistory
-
-        if case .won(let winner) = snapshot.gameState {
-            _ = instance.checkWin(for: winner == .x ? xBoard : oBoard)
-        }
         log.info("GameLogic restored from snapshot boardSize=\(instance.boardSize)")
         return instance
     }
