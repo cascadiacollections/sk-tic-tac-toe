@@ -350,7 +350,7 @@ public final class GameLogic {
 /// From top to bottom: the status row (whose turn it is, or the result), the
 /// Menu and Undo buttons, the board, the session score, and the "play again" hint.
 /// Every row offset is a multiple of `cellSize` from the board's top or bottom edge.
-public struct BoardLayout: Equatable, Sendable {
+public struct BoardLayout: Sendable {
     /// Status row centre, above the board's top edge.
     public static let statusRowOffset: CGFloat = 1.05
     /// Button row centre, above the board's top edge.
