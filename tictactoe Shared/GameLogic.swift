@@ -5,6 +5,9 @@
 //  Created by Kevin T. Coughlin on 10/29/24.
 //
 
+#if canImport(CoreGraphics)
+import CoreGraphics // CGRect's geometry (minX, …) on Apple platforms; Foundation has it on Linux
+#endif
 import Foundation
 import os
 

@@ -7,6 +7,9 @@
 
 // swiftlint:disable file_length type_body_length
 
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 import Testing
 
