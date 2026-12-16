@@ -43,7 +43,9 @@ class GameViewController: UIViewController {
             scene = MainMenuScene(size: viewSize)
         }
 
-        scene.scaleMode = .aspectFill
+        // Resize, don't scale: `.aspectFill` cropped the board and HUD after a
+        // rotation or window resize, and the scenes' `didChangeSize` never ran.
+        scene.scaleMode = .resizeFill
         skView.presentScene(scene)
         skView.ignoresSiblingOrder = true
 

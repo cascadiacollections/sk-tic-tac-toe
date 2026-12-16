@@ -39,7 +39,8 @@ final class MainMenuScene: SKScene {
     override init(size: CGSize) {
         super.init(size: size)
         anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        scaleMode = .aspectFill
+        // Track the view's size so rotating or resizing rebuilds the menu (`didChangeSize`).
+        scaleMode = .resizeFill
         backgroundColor = .clear
     }
 
@@ -258,7 +259,7 @@ final class MainMenuScene: SKScene {
             Self.log.error("Failed to create GameScene for boardSize=\(boardSize)")
             return
         }
-        scene.scaleMode = .aspectFill
+        scene.scaleMode = .resizeFill
         view.presentScene(scene, transition: .fade(withDuration: 0.25))
     }
 }
