@@ -93,7 +93,8 @@ class GameScene: SKScene {
 
     required init?(coder aDecoder: NSCoder) {
         let decoded = aDecoder.decodeInteger(forKey: "boardSize")
-        guard let logic = GameLogic(boardSize: decoded > 0 ? decoded : 3) else {
+        // A missing or unsupported archived size falls back to 3×3 instead of trapping.
+        guard let logic = GameLogic(boardSize: decoded) ?? GameLogic(boardSize: 3) else {
             fatalError("init(coder:) failed to create GameLogic")
         }
         boardSize = logic.boardSize
@@ -143,6 +144,13 @@ class GameScene: SKScene {
         renderExistingMoves()
         setupHUD()
 
+        // The rebuild cancelled every running action, including the delayed unlock
+        // at the end of `resetGame()`, and removed the game-over overlay. The board
+        // now mirrors `gameLogic`, so input can resume, and a finished game shows
+        // its result again.
+        isResetting = false
+        showGameOverUI()
+
         boardNode?.run(.fadeIn(withDuration: 0.3))
     }
 
@@ -172,7 +180,7 @@ class GameScene: SKScene {
                 cell.position = position(forRow: row, col: col)
                 cell.name = "cell_\(row)_\(col)"
                 cell.isAccessibilityElement = true
-                cell.accessibilityLabel = "Row \(row + 1), column \(col + 1), empty"
+                cell.accessibilityLabel = Self.cellAccessibilityLabel(row: row, col: col, player: nil)
                 cell.addChild(makeCellBorderNode())
                 boardNode?.addChild(cell)
                 cellNodes[row][col] = cell
@@ -425,7 +433,7 @@ class GameScene: SKScene {
         guard let cellOpt = cellNodes[safe: row]?[safe: col], let cell = cellOpt else {
             return
         }
-        cell.accessibilityLabel = "Row \(row + 1), column \(col + 1), empty"
+        cell.accessibilityLabel = Self.cellAccessibilityLabel(row: row, col: col, player: nil)
         for child in cell.children where child is SKLabelNode {
             child.run(.sequence([
                 .scale(to: 0, duration: 0.08),
@@ -482,7 +490,7 @@ class GameScene: SKScene {
         label.horizontalAlignmentMode = .center
         label.setScale(animated ? 0 : 1)
         cell.addChild(label)
-        cell.accessibilityLabel = "Row \(row + 1), column \(col + 1), \(letter)"
+        cell.accessibilityLabel = Self.cellAccessibilityLabel(row: row, col: col, player: player)
         if animated {
             label.run(.sequence([
                 .scale(to: 1.2, duration: 0.10),
@@ -494,18 +502,33 @@ class GameScene: SKScene {
     private func checkGameState() {
         switch gameLogic.gameState {
         case .won(let winner):
-            if winner == .x { xWins += 1 } else { oWins += 1 }
+            if winner == .x {
+                xWins = xWins.incrementedSaturating()
+            } else {
+                oWins = oWins.incrementedSaturating()
+            }
             StatsStore.recordWin(for: winner)
+        case .draw:
+            draws = draws.incrementedSaturating()
+            StatsStore.recordDraw()
+        case .ongoing:
+            break
+        }
+        showGameOverUI()
+        updateHUD()
+    }
+
+    /// Shows the winning line and result message for a finished game; does
+    /// nothing while the game is still in progress.
+    private func showGameOverUI() {
+        switch gameLogic.gameState {
+        case .won(let winner):
             displayWinningLine(for: winner)
             displayGameOverMessage("\(winner == .x ? "X" : "O") Wins! 🎉", winner: winner)
-            updateHUD()
         case .draw:
-            draws += 1
-            StatsStore.recordDraw()
             displayGameOverMessage("It's a Draw! 🤝")
-            updateHUD()
         case .ongoing:
-            updateHUD()
+            break
         }
     }
 
@@ -618,6 +641,7 @@ class GameScene: SKScene {
             for col in 0..<boardSize {
                 guard let cellOpt = cellNodes[safe: row]?[safe: col],
                       let cell = cellOpt else { continue }
+                cell.accessibilityLabel = Self.cellAccessibilityLabel(row: row, col: col, player: nil)
                 let symbolChildren = cell.children.filter { $0 is SKLabelNode }
                 symbolChildren.forEach { node in
                     node.run(.sequence([
@@ -662,6 +686,11 @@ class GameScene: SKScene {
     }
 
     // MARK: - Helpers
+
+    private static func cellAccessibilityLabel(row: Int, col: Int, player: Player?) -> String {
+        let content = player.map { $0 == .x ? "X" : "O" } ?? "empty"
+        return "Row \(row + 1), column \(col + 1), \(content)"
+    }
 
     private func makeCellBorderNode() -> SKShapeNode {
         let border = SKShapeNode(

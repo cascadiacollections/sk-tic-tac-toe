@@ -25,6 +25,25 @@ public struct PersistedGame: Codable, Sendable, Equatable {
         self.draws = draws
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case snapshot, xWins, oWins, draws
+    }
+
+    /// Decodes a saved game, rejecting negative session scores as corrupt.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let snapshot = try container.decode(GameSnapshot.self, forKey: .snapshot)
+        let xWins = try container.decode(Int.self, forKey: .xWins)
+        let oWins = try container.decode(Int.self, forKey: .oWins)
+        let draws = try container.decode(Int.self, forKey: .draws)
+        guard xWins >= 0, oWins >= 0, draws >= 0 else {
+            throw DecodingError.dataCorrupted(
+                .init(codingPath: decoder.codingPath, debugDescription: "Negative session scores")
+            )
+        }
+        self.init(snapshot: snapshot, xWins: xWins, oWins: oWins, draws: draws)
+    }
+
     /// True when the snapshot represents an in-progress game that should be
     /// restored on relaunch (bypassing the main menu).
     public var isInProgress: Bool {
@@ -65,7 +84,23 @@ public struct LifetimeStats: Codable, Sendable, Equatable {
         self.init(xWins: xWins, oWins: oWins, draws: draws)
     }
 
-    public var totalGames: Int { xWins + oWins + draws }
+    /// The sum of all three counts, capped at `Int.max` so huge stored counts can't trap.
+    public var totalGames: Int {
+        [oWins, draws].reduce(xWins) { total, count in
+            let (sum, overflow) = total.addingReportingOverflow(count)
+            return overflow ? .max : sum
+        }
+    }
+}
+
+// MARK: - Saturating counters
+
+extension Int {
+    /// `self + 1`, or `Int.max` when that would overflow. Counters loaded from
+    /// storage can hold any value, and `+= 1` traps at `Int.max`.
+    func incrementedSaturating() -> Int {
+        self == .max ? self : self + 1
+    }
 }
 
 // MARK: - StatsStore
@@ -106,13 +141,17 @@ public enum StatsStore {
 
     public static func recordWin(for player: Player) {
         var stats = load()
-        if player == .x { stats.xWins += 1 } else { stats.oWins += 1 }
+        if player == .x {
+            stats.xWins = stats.xWins.incrementedSaturating()
+        } else {
+            stats.oWins = stats.oWins.incrementedSaturating()
+        }
         save(stats)
     }
 
     public static func recordDraw() {
         var stats = load()
-        stats.draws += 1
+        stats.draws = stats.draws.incrementedSaturating()
         save(stats)
     }
 
