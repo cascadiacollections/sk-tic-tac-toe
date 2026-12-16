@@ -341,3 +341,88 @@ public final class GameLogic {
         (xBoard | oBoard) == fullBoardMask
     }
 }
+
+// MARK: - BoardLayout
+
+/// Where the board, its cells and the HUD rows sit in a scene of a given size.
+///
+/// The scene's origin is its centre (anchor point 0.5, 0.5) and y grows upwards.
+/// From top to bottom: the status row (whose turn it is, or the result), the
+/// Menu and Undo buttons, the board, the session score, and the "play again" hint.
+/// Every row offset is a multiple of `cellSize` from the board's top or bottom edge.
+public struct BoardLayout: Equatable, Sendable {
+    /// Status row centre, above the board's top edge.
+    public static let statusRowOffset: CGFloat = 1.05
+    /// Button row centre, above the board's top edge.
+    public static let buttonRowOffset: CGFloat = 0.42
+    /// Button size.
+    public static let buttonWidth: CGFloat = 1.35
+    public static let buttonHeight: CGFloat = 0.48
+    /// Score row centre, below the board's bottom edge.
+    public static let scoreRowOffset: CGFloat = 0.38
+    /// "Tap anywhere to play again" row centre, below the board's bottom edge.
+    public static let hintRowOffset: CGFloat = 0.72
+    /// How far the HUD reaches above the board's top edge: the status row's centre
+    /// plus half its tallest text (the result, 0.42 × cellSize, about 0.25 high).
+    public static let hudAbove: CGFloat = 1.3
+    /// Points the result's background pads past its text.
+    public static let resultPadding: CGFloat = 10
+
+    public let boardSize: Int
+    public let sceneSize: CGSize
+    /// Side of one cell, sized so the board fits 90% of the width and the board
+    /// plus the HUD fit the height.
+    public let cellSize: CGFloat
+
+    public init(sceneSize: CGSize, boardSize: Int) {
+        self.boardSize = max(boardSize, 1)
+        self.sceneSize = sceneSize
+        let count = CGFloat(self.boardSize)
+        let width = sceneSize.width.isFinite ? sceneSize.width : 0
+        let height = sceneSize.height.isFinite ? sceneSize.height : 0
+        // Height: board (count cells) + the HUD above and, by symmetry, below,
+        // plus the result's padding and a 2% margin at each edge.
+        let byWidth = width * 0.9 / count
+        let byHeight = (height * 0.96 - 2 * Self.resultPadding) / (count + 2 * Self.hudAbove)
+        cellSize = max(0, min(byWidth, byHeight))
+    }
+
+    /// Side of the whole board.
+    public var boardDimension: CGFloat { cellSize * CGFloat(boardSize) }
+
+    /// The board's bottom-left corner.
+    public var boardOrigin: CGPoint { CGPoint(x: -boardDimension / 2, y: -boardDimension / 2) }
+
+    public var boardFrame: CGRect {
+        CGRect(origin: boardOrigin, size: CGSize(width: boardDimension, height: boardDimension))
+    }
+
+    public var statusRowY: CGFloat { boardDimension / 2 + cellSize * Self.statusRowOffset }
+    public var buttonRowY: CGFloat { boardDimension / 2 + cellSize * Self.buttonRowOffset }
+    public var scoreRowY: CGFloat { -(boardDimension / 2 + cellSize * Self.scoreRowOffset) }
+    public var hintRowY: CGFloat { -(boardDimension / 2 + cellSize * Self.hintRowOffset) }
+
+    /// Centre of the cell at `row` (0 = bottom) and `col` (0 = left).
+    public func center(row: Int, col: Int) -> CGPoint {
+        CGPoint(
+            x: boardOrigin.x + CGFloat(col) * cellSize + cellSize / 2,
+            y: boardOrigin.y + CGFloat(row) * cellSize + cellSize / 2
+        )
+    }
+
+    /// The cell under `point`, or `nil` if it's off the board. All four outer
+    /// edges belong to the board, and a point on a line between two cells goes
+    /// to the cell above or to the right.
+    public func cell(at point: CGPoint) -> (row: Int, col: Int)? {
+        let frame = boardFrame
+        guard cellSize > 0,
+              point.x.isFinite, point.y.isFinite,
+              point.x >= frame.minX, point.x <= frame.maxX,
+              point.y >= frame.minY, point.y <= frame.maxY else {
+            return nil
+        }
+        let col = min(Int((point.x - frame.minX) / cellSize), boardSize - 1)
+        let row = min(Int((point.y - frame.minY) / cellSize), boardSize - 1)
+        return (row, col)
+    }
+}

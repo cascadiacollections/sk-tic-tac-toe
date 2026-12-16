@@ -1257,4 +1257,163 @@ struct GameRuleOracleTests {
     }
 }
 
+// MARK: - Board layout
+
+/// Checks `BoardLayout`: the board and every HUD row fit the scene at any size
+/// and aspect, the rows never overlap, and taps map to the cell under them.
+@Suite
+struct BoardLayoutTests {
+    private struct SplitMix: RandomNumberGenerator {
+        var state: UInt64
+
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var value = state
+            value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
+            return value ^ (value >> 31)
+        }
+    }
+
+    /// Half the height of a HUD text row whose font is `scale` × cellSize (line height ≈ 1.2 × font).
+    private func halfText(_ scale: CGFloat, _ layout: BoardLayout) -> CGFloat {
+        layout.cellSize * scale * 0.6
+    }
+
+    /// Everything that must hold for one layout; returns the first problem found.
+    private func problem(in layout: BoardLayout) -> String? {
+        let cell = layout.cellSize
+        let half = (width: layout.sceneSize.width / 2, height: layout.sceneSize.height / 2)
+        let boardTop = layout.boardFrame.maxY
+        let resultPadding = min(BoardLayout.resultPadding, cell * 0.1)
+        let buttonHalf = cell * BoardLayout.buttonHeight / 2
+        let statusTop = layout.statusRowY + halfText(0.42, layout) + resultPadding
+        let statusBottom = layout.statusRowY - halfText(0.42, layout) - resultPadding
+        let scoreBottom = layout.scoreRowY - halfText(0.22, layout)
+        let checks: [(Bool, String)] = [
+            (layout.boardFrame.width <= layout.sceneSize.width * 0.9 + 1e-6, "board wider than 90% of the scene"),
+            (statusTop <= half.height + 1e-6, "result row above the top edge"),
+            (layout.hintRowY - halfText(0.2, layout) >= -half.height - 1e-6, "hint row below the bottom edge"),
+            (layout.boardFrame.maxX <= half.width, "buttons past the side edges"),
+            (statusBottom >= layout.buttonRowY + buttonHalf - 1e-6, "status row overlaps the buttons"),
+            (layout.buttonRowY - buttonHalf >= boardTop, "buttons overlap the board"),
+            (layout.scoreRowY + halfText(0.22, layout) <= layout.boardFrame.minY, "score overlaps the board"),
+            (layout.hintRowY + halfText(0.2, layout) <= scoreBottom, "hint overlaps the score")
+        ]
+        return checks.first { !$0.0 }.map(\.1)
+    }
+
+    @Test("Board and HUD fit the scene and don't overlap, at any size and aspect")
+    func layoutFitsEverySceneShape() {
+        var rng = SplitMix(state: 0xB0A2D)
+        let cases = Int(ProcessInfo.processInfo.environment["LAYOUT_CASES"] ?? "") ?? 20_000
+        for index in 0..<cases {
+            let size = CGSize(
+                width: CGFloat.random(in: 120...3_000, using: &rng),
+                height: CGFloat.random(in: 120...3_000, using: &rng)
+            )
+            let layout = BoardLayout(sceneSize: size, boardSize: index % 7 + 1)
+            if let problem = problem(in: layout) {
+                Issue.record("\(size.width)x\(size.height), \(layout.boardSize)x\(layout.boardSize): \(problem)")
+                return
+            }
+        }
+    }
+
+    @Test("Landscape and macOS windows keep the buttons on screen; portrait iPhone is unchanged")
+    func knownScreens() throws {
+        // The old layout sized cells from min(width, height) alone, which put the Menu and
+        // Undo row's centre at 0.576 × height: past the top edge in any landscape scene,
+        // including the macOS window (800×600).
+        for (width, height) in [(844.0, 390.0), (800.0, 600.0), (1_180.0, 820.0), (820.0, 1_180.0), (390.0, 844.0)] {
+            for boardSize in [3, 4, 5] {
+                let layout = BoardLayout(sceneSize: CGSize(width: width, height: height), boardSize: boardSize)
+                #expect(problem(in: layout) == nil, "\(width)x\(height) \(boardSize)x\(boardSize)")
+                #expect(layout.buttonRowY + layout.cellSize * BoardLayout.buttonHeight / 2 <= height / 2)
+            }
+        }
+        // The common case keeps its size: a 3×3 board on a portrait iPhone.
+        let phone = BoardLayout(sceneSize: CGSize(width: 390, height: 844), boardSize: 3)
+        #expect(phone.cellSize == 390 * 0.9 / 3)
+        // On 3×3 the turn indicator ("X's turn", ~1.1 cells wide) used to sit between
+        // buttons only 0.3 cells apart; it now has its own row.
+        #expect(phone.statusRowY > phone.buttonRowY + phone.cellSize * BoardLayout.buttonHeight)
+    }
+
+    @Test("Each cell centre, edge and corner maps to its own cell")
+    func cellCentresAndEdges() throws {
+        for boardSize in 1...7 {
+            let layout = BoardLayout(sceneSize: CGSize(width: 390, height: 844), boardSize: boardSize)
+            let frame = layout.boardFrame
+            for row in 0..<boardSize {
+                for col in 0..<boardSize {
+                    let hit = try #require(layout.cell(at: layout.center(row: row, col: col)))
+                    #expect(hit == (row, col))
+                }
+            }
+            let last = boardSize - 1
+            // Far edges belong to the last row and column (a tap on the top or right edge was dropped).
+            let corners = [
+                (CGPoint(x: frame.minX, y: frame.minY), (0, 0)),
+                (CGPoint(x: frame.maxX, y: frame.minY), (0, last)),
+                (CGPoint(x: frame.minX, y: frame.maxY), (last, 0)),
+                (CGPoint(x: frame.maxX, y: frame.maxY), (last, last)),
+                (CGPoint(x: layout.center(row: 0, col: 0).x, y: frame.maxY), (last, 0)),
+                (CGPoint(x: frame.maxX, y: layout.center(row: 0, col: 0).y), (0, last))
+            ]
+            for (point, expected) in corners {
+                let hit = try #require(layout.cell(at: point), "\(point)")
+                #expect(hit == expected, "\(boardSize)x\(boardSize) at \(point)")
+            }
+            for point in [
+                CGPoint(x: frame.minX.nextDown, y: frame.midY), CGPoint(x: frame.maxX.nextUp, y: frame.midY),
+                CGPoint(x: frame.midX, y: frame.minY.nextDown), CGPoint(x: frame.midX, y: frame.maxY.nextUp),
+                CGPoint(x: CGFloat.nan, y: 0), CGPoint(x: 0, y: CGFloat.infinity)
+            ] {
+                #expect(layout.cell(at: point) == nil, "\(point)")
+            }
+        }
+    }
+
+    @Test("Random taps land on the cell whose square contains them")
+    func randomTaps() {
+        var rng = SplitMix(state: 0x7A95)
+        for index in 0..<20_000 {
+            let size = CGSize(
+                width: CGFloat.random(in: 120...2_000, using: &rng),
+                height: CGFloat.random(in: 120...2_000, using: &rng)
+            )
+            let layout = BoardLayout(sceneSize: size, boardSize: index % 7 + 1)
+            let point = CGPoint(
+                x: CGFloat.random(in: -size.width / 2...size.width / 2, using: &rng),
+                y: CGFloat.random(in: -size.height / 2...size.height / 2, using: &rng)
+            )
+            let frame = layout.boardFrame
+            guard let (row, col) = layout.cell(at: point) else {
+                #expect(!frame.contains(point), "a tap at \(point) inside the board found no cell")
+                continue
+            }
+            let centre = layout.center(row: row, col: col)
+            let halfCell = layout.cellSize / 2 + 1e-9
+            let inside = abs(point.x - centre.x) <= halfCell && abs(point.y - centre.y) <= halfCell
+            #expect(inside, "\(point) → (\(row), \(col))")
+        }
+    }
+
+    @Test("A zero, negative or non-finite scene size gives an empty board, not a trap")
+    func degenerateSizes() {
+        let sizes = [
+            CGSize.zero,
+            CGSize(width: -10, height: 50),
+            CGSize(width: CGFloat.nan, height: 300),
+            CGSize(width: 300, height: CGFloat.infinity)
+        ]
+        for size in sizes {
+            let layout = BoardLayout(sceneSize: size, boardSize: 3)
+            #expect(layout.cellSize >= 0 && layout.cellSize.isFinite)
+            #expect(layout.cell(at: .zero) == nil || layout.cellSize > 0)
+        }
+    }
+}
+
 // swiftlint:enable file_length type_body_length

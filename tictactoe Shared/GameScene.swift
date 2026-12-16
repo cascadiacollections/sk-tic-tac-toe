@@ -39,8 +39,8 @@ class GameScene: SKScene {
     private let boardSize: Int
     private var gameLogic: GameLogic
 
-    private var cellSize: CGFloat = 0
-    private var boardOriginOffset: CGPoint = .zero
+    private var layout = BoardLayout(sceneSize: .zero, boardSize: 3)
+    private var cellSize: CGFloat { layout.cellSize }
 
     private var isGameOver: Bool { gameLogic.gameState != .ongoing }
 
@@ -104,7 +104,9 @@ class GameScene: SKScene {
 
     private func applySceneDefaults() {
         anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        scaleMode = .aspectFill
+        // The scene tracks the view's size, so rotating or resizing re-lays out the
+        // board (`didChangeSize`) instead of scaling and cropping it.
+        scaleMode = .resizeFill
         backgroundColor = .clear
     }
 
@@ -112,19 +114,20 @@ class GameScene: SKScene {
 
     override func didMove(to view: SKView) {
         Self.log.debug("didMove size=\(self.size.width)x\(self.size.height)")
-        setupBoard()
+        setupBoard(fadeIn: true)
     }
 
     override func didChangeSize(_ oldSize: CGSize) {
         guard oldSize != size, boardNode != nil else {
             return
         }
-        setupBoard()
+        // No fade: a live window resize calls this every frame.
+        setupBoard(fadeIn: false)
     }
 
     // MARK: - Board Setup
 
-    private func setupBoard() {
+    private func setupBoard(fadeIn: Bool) {
         removeAllActions()
         children.forEach { $0.removeAllActions(); $0.removeFromParent() }
         turnIndicatorLabel = nil
@@ -134,7 +137,7 @@ class GameScene: SKScene {
         undoButtonLabel = nil
 
         let board = SKNode()
-        board.alpha = 0
+        board.alpha = fadeIn ? 0 : 1
         boardNode = board
         addChild(board)
 
@@ -151,7 +154,9 @@ class GameScene: SKScene {
         isResetting = false
         showGameOverUI()
 
-        boardNode?.run(.fadeIn(withDuration: 0.3))
+        if fadeIn {
+            boardNode?.run(.fadeIn(withDuration: 0.3))
+        }
     }
 
     /// Renders any pieces already placed in the underlying `gameLogic`.
@@ -167,10 +172,8 @@ class GameScene: SKScene {
     }
 
     private func calculateBoardLayout() {
-        cellSize = min(size.width, size.height) * 0.9 / CGFloat(boardSize)
-        let boardDim = cellSize * CGFloat(boardSize)
-        boardOriginOffset = CGPoint(x: -boardDim / 2, y: -boardDim / 2)
-        Self.log.debug("cellSize=\(self.cellSize) origin=(\(self.boardOriginOffset.x), \(self.boardOriginOffset.y))")
+        layout = BoardLayout(sceneSize: size, boardSize: boardSize)
+        Self.log.debug("cellSize=\(self.cellSize) for scene \(self.size.width)x\(self.size.height)")
     }
 
     private func drawBoardGrid() {
@@ -196,7 +199,8 @@ class GameScene: SKScene {
         let indicator = SKLabelNode()
         indicator.fontName = "HelveticaNeue-Medium"
         indicator.fontSize = cellSize * 0.32
-        indicator.position = CGPoint(x: 0, y: boardDim / 2 + cellSize * 0.42)
+        // Its own row above the buttons: between them it was hidden behind both on 3×3.
+        indicator.position = CGPoint(x: 0, y: layout.statusRowY)
         indicator.verticalAlignmentMode = .center
         indicator.horizontalAlignmentMode = .center
         indicator.zPosition = 5
@@ -208,7 +212,7 @@ class GameScene: SKScene {
         score.fontName = "HelveticaNeue"
         score.fontSize = cellSize * 0.22
         score.fontColor = GameColor.secondaryLabel
-        score.position = CGPoint(x: 0, y: -(boardDim / 2 + cellSize * 0.38))
+        score.position = CGPoint(x: 0, y: layout.scoreRowY)
         score.verticalAlignmentMode = .center
         score.horizontalAlignmentMode = .center
         score.zPosition = 5
@@ -223,8 +227,8 @@ class GameScene: SKScene {
     }
 
     private func setupMenuButton(boardDim: CGFloat) {
-        let buttonWidth = cellSize * 1.35
-        let buttonHeight = cellSize * 0.48
+        let buttonWidth = cellSize * BoardLayout.buttonWidth
+        let buttonHeight = cellSize * BoardLayout.buttonHeight
 
         let (container, _) = makePillButton(
             title: "≡ Menu",
@@ -233,15 +237,15 @@ class GameScene: SKScene {
         )
         container.position = CGPoint(
             x: -boardDim / 2 + buttonWidth / 2,
-            y: boardDim / 2 + cellSize * 0.42
+            y: layout.buttonRowY
         )
         addChild(container)
         menuButtonNode = container
     }
 
     private func setupUndoButton(boardDim: CGFloat) {
-        let buttonWidth = cellSize * 1.35
-        let buttonHeight = cellSize * 0.48
+        let buttonWidth = cellSize * BoardLayout.buttonWidth
+        let buttonHeight = cellSize * BoardLayout.buttonHeight
 
         let (container, label) = makePillButton(
             title: "↶ Undo",
@@ -250,7 +254,7 @@ class GameScene: SKScene {
         )
         container.position = CGPoint(
             x: boardDim / 2 - buttonWidth / 2,
-            y: boardDim / 2 + cellSize * 0.42
+            y: layout.buttonRowY
         )
         addChild(container)
         undoButtonNode = container
@@ -320,21 +324,11 @@ class GameScene: SKScene {
     // MARK: - Coordinate Helpers
 
     private func position(forRow row: Int, col: Int) -> CGPoint {
-        CGPoint(
-            x: boardOriginOffset.x + CGFloat(col) * cellSize + cellSize / 2,
-            y: boardOriginOffset.y + CGFloat(row) * cellSize + cellSize / 2
-        )
+        layout.center(row: row, col: col)
     }
 
     private func cellCoordinates(from location: CGPoint) -> (row: Int, col: Int)? {
-        let boardDim = cellSize * CGFloat(boardSize)
-        let boardRect = CGRect(origin: boardOriginOffset, size: CGSize(width: boardDim, height: boardDim))
-        guard boardRect.contains(location) else {
-            return nil
-        }
-        let col = max(0, min(Int((location.x - boardOriginOffset.x) / cellSize), boardSize - 1))
-        let row = max(0, min(Int((location.y - boardOriginOffset.y) / cellSize), boardSize - 1))
-        return (row, col)
+        layout.cell(at: location)
     }
 
     // MARK: - Input Handling
@@ -470,7 +464,7 @@ class GameScene: SKScene {
             return
         }
         let menu = MainMenuScene(size: view.bounds.size)
-        menu.scaleMode = .aspectFill
+        menu.scaleMode = .resizeFill
         view.presentScene(menu, transition: .fade(withDuration: 0.25))
     }
 
@@ -577,7 +571,7 @@ class GameScene: SKScene {
         container.zPosition = 9
         container.alpha = 0
 
-        let targetY: CGFloat = cellSize * CGFloat(boardSize) / 2 + cellSize * 1.05
+        let targetY = layout.statusRowY
 
         let label = SKLabelNode(text: message)
         label.fontSize = cellSize * 0.42
@@ -587,7 +581,9 @@ class GameScene: SKScene {
         label.horizontalAlignmentMode = .center
         container.addChild(label)
 
-        let bg = SKShapeNode(rect: label.frame.insetBy(dx: -16, dy: -10), cornerRadius: 10)
+        // The padding shrinks with small cells so the background stays clear of the buttons.
+        let padding = min(BoardLayout.resultPadding, cellSize * 0.1)
+        let bg = SKShapeNode(rect: label.frame.insetBy(dx: -16, dy: -padding), cornerRadius: 10)
         bg.fillColor = GameColor.systemBackground.withAlphaComponent(0.88)
         bg.strokeColor = .clear
         bg.zPosition = -1
@@ -599,7 +595,8 @@ class GameScene: SKScene {
         sub.fontName = "HelveticaNeue"
         sub.verticalAlignmentMode = .center
         sub.horizontalAlignmentMode = .center
-        sub.position = CGPoint(x: 0, y: -label.frame.height - 14)
+        // Below the score, clear of the Menu and Undo buttons it used to cover.
+        sub.position = CGPoint(x: 0, y: layout.hintRowY - targetY)
         container.addChild(sub)
 
         container.position = CGPoint(x: 0, y: targetY - 12)
