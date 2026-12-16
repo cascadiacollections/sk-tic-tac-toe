@@ -983,6 +983,278 @@ final class GameLogicTests {
 
         #expect(StatsStore.load() == LifetimeStats(), "Corrupt stats payloads should decode to empty stats")
     }
+
+    @Test("Saved games with negative session scores are rejected and cleared")
+    func testNegativeSessionScoresAreRejected() throws {
+        resetPersistenceStores()
+        defer { resetPersistenceStores() }
+
+        guard let logic = GameLogic(boardSize: 3) else {
+            #expect(Bool(false), "GameLogic should initialize successfully")
+            return
+        }
+        logic.makeMove(row: 1, col: 1)
+        let valid = PersistedGame(snapshot: logic.snapshot(), xWins: 0, oWins: 0, draws: 0)
+        let validJSON = try #require(String(data: JSONEncoder().encode(valid), encoding: .utf8))
+        let corrupt = Data(validJSON.replacingOccurrences(of: #""draws":0"#, with: #""draws":-3"#).utf8)
+        #expect(corrupt != Data(validJSON.utf8), "The test should actually corrupt the payload")
+
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(PersistedGame.self, from: corrupt)
+        }
+        UserDefaults.standard.set(corrupt, forKey: GamePersistence.storageKey)
+        #expect(GamePersistence.load() == nil, "A save with negative scores should not load")
+        #expect(
+            UserDefaults.standard.data(forKey: GamePersistence.storageKey) == nil,
+            "A save with negative scores should be removed from storage"
+        )
+    }
+
+    @Test("Huge stored counts saturate instead of trapping")
+    func testHugeCountsSaturate() {
+        resetPersistenceStores()
+        defer { resetPersistenceStores() }
+
+        let huge = LifetimeStats(xWins: .max, oWins: .max, draws: 1)
+        #expect(huge.totalGames == .max, "totalGames should cap at Int.max instead of overflowing")
+        #expect(LifetimeStats(xWins: 1, oWins: 2, draws: 3).totalGames == 6)
+
+        StatsStore.save(huge)
+        StatsStore.recordWin(for: .x)
+        StatsStore.recordWin(for: .o)
+        StatsStore.recordDraw()
+        #expect(StatsStore.load() == LifetimeStats(xWins: .max, oWins: .max, draws: 2))
+
+        #expect(Int.max.incrementedSaturating() == .max)
+        #expect(0.incrementedSaturating() == 1)
+    }
+}
+
+// MARK: - Exhaustive and randomized rule checks
+
+/// Checks `GameLogic` against an independent model of the rules: every
+/// reachable 3×3 position, plus seeded random games on the larger boards.
+@Suite
+@MainActor
+struct GameRuleOracleTests {
+    /// A tiny independent rules model: a board as an array of optional players.
+    private struct Model {
+        let size: Int
+        var cells: [Player?]
+
+        init(size: Int) {
+            self.size = size
+            self.cells = Array(repeating: nil, count: size * size)
+        }
+
+        var lines: [[Int]] {
+            let indices = Array(0..<size)
+            let rows = indices.map { row in indices.map { row * size + $0 } }
+            let cols = indices.map { col in indices.map { $0 * size + col } }
+            let diagonal = indices.map { $0 * size + $0 }
+            let antiDiagonal = indices.map { $0 * size + (size - 1 - $0) }
+            return rows + cols + [diagonal, antiDiagonal]
+        }
+
+        func completedLines(for player: Player) -> [[Int]] {
+            lines.filter { line in line.allSatisfy { cells[$0] == player } }
+        }
+
+        var moveCount: Int { cells.compactMap { $0 }.count }
+
+        /// The state after the last move: X moves first, so an odd count means X just moved.
+        var state: GameState {
+            if moveCount == 0 {
+                return .ongoing
+            }
+            let lastMover: Player = moveCount.isMultiple(of: 2) ? .o : .x
+            if !completedLines(for: lastMover).isEmpty {
+                return .won(lastMover)
+            }
+            return moveCount == cells.count ? .draw : .ongoing
+        }
+
+        var nextPlayer: Player { moveCount.isMultiple(of: 2) ? .x : .o }
+    }
+
+    /// Deterministic SplitMix64, so failures reproduce.
+    private struct SeededGenerator: RandomNumberGenerator {
+        var state: UInt64
+
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var value = state
+            value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
+            return value ^ (value >> 31)
+        }
+    }
+
+    private struct Tally {
+        var positions = 0
+        var xWins = 0
+        var oWins = 0
+        var draws = 0
+    }
+
+    /// Compares the logic with the model and returns a description of the first mismatch.
+    private func mismatch(_ logic: GameLogic, _ model: Model) -> String? {
+        for index in model.cells.indices {
+            let (row, col) = (index / model.size, index % model.size)
+            if logic[row, col] != model.cells[index] {
+                return "cell (\(row), \(col)) is \(String(describing: logic[row, col]))"
+            }
+        }
+        let expected = model.state
+        if logic.gameState != expected {
+            return "state \(logic.gameState), expected \(expected)"
+        }
+        if expected == .ongoing, logic.currentPlayer != model.nextPlayer {
+            return "current player \(logic.currentPlayer), expected \(model.nextPlayer)"
+        }
+        if case .won(let winner) = expected {
+            let drawn = (logic.getWinningPatternCoordinates() ?? []).map { $0.row * model.size + $0.col }
+            if !model.completedLines(for: winner).contains(drawn) {
+                return "winning line \(drawn) is not a completed line of \(winner)"
+            }
+        } else if logic.getWinningPatternCoordinates() != nil {
+            return "winning line reported for \(expected)"
+        }
+        return nil
+    }
+
+    /// Every illegal move must fail with the right outcome and leave the game untouched.
+    private func illegalMovesMismatch(_ logic: GameLogic, _ model: Model) -> String? {
+        let before = logic.snapshot()
+        let size = model.size
+        for (row, col) in [(-1, 0), (0, -1), (size, 0), (0, size), (Int.min, Int.max)]
+        where logic.makeMove(row: row, col: col) != .failureInvalidCoordinates {
+            return "(\(row), \(col)) was not rejected as out of bounds"
+        }
+        for index in model.cells.indices {
+            let (row, col) = (index / size, index % size)
+            let outcome = logic.makeMove(row: row, col: col)
+            if model.state != .ongoing, outcome != .failureGameAlreadyOver {
+                return "move at (\(row), \(col)) after the game ended returned \(outcome)"
+            }
+            if model.state == .ongoing, model.cells[index] != nil, outcome != .failurePositionTaken {
+                return "move on taken (\(row), \(col)) returned \(outcome)"
+            }
+            if model.state == .ongoing, model.cells[index] == nil {
+                logic.undo()
+            }
+        }
+        return logic.snapshot() == before ? nil : "illegal moves changed the game"
+    }
+
+    /// Visits each reachable position once; checks every move from it, its undo,
+    /// the illegal moves and a save/restore round trip.
+    private func explore(_ logic: GameLogic, _ model: Model, seen: inout Set<[Player?]>, tally: inout Tally) {
+        guard seen.insert(model.cells).inserted else {
+            return
+        }
+        tally.positions += 1
+        if let problem = mismatch(logic, model) ?? illegalMovesMismatch(logic, model) {
+            Issue.record("\(model.cells.map { $0?.rawValue ?? 0 }): \(problem)")
+            return
+        }
+        let snapshot = logic.snapshot()
+        let restored = (try? JSONEncoder().encode(snapshot))
+            .flatMap { try? JSONDecoder().decode(GameSnapshot.self, from: $0) }
+            .flatMap { GameLogic.restored(from: $0) }
+        if restored?.snapshot() != snapshot {
+            Issue.record("\(model.cells.map { $0?.rawValue ?? 0 }): save/restore round trip failed")
+        }
+        switch model.state {
+        case .won(.x): tally.xWins += 1; return
+        case .won(.o): tally.oWins += 1; return
+        case .draw: tally.draws += 1; return
+        case .ongoing: break
+        }
+        for index in model.cells.indices where model.cells[index] == nil {
+            let (row, col) = (index / model.size, index % model.size)
+            var next = model
+            next.cells[index] = model.nextPlayer
+            guard logic.makeMove(row: row, col: col) == .success else {
+                Issue.record("legal move (\(row), \(col)) was rejected")
+                continue
+            }
+            explore(logic, next, seen: &seen, tally: &tally)
+            let undone = logic.undo()
+            if undone != MoveRecord(row: row, col: col, player: model.nextPlayer) || logic.snapshot() != snapshot {
+                Issue.record("undo of (\(row), \(col)) did not restore the previous position")
+            }
+        }
+    }
+
+    @Test("Every reachable 3×3 position matches the rules model")
+    func testEveryReachableThreeByThreePosition() throws {
+        let logic = try #require(GameLogic(boardSize: 3))
+        var seen = Set<[Player?]>()
+        var tally = Tally()
+        explore(logic, Model(size: 3), seen: &seen, tally: &tally)
+
+        // The well-known counts: 5,478 legal positions, 958 of them terminal.
+        #expect(tally.positions == 5_478)
+        #expect(tally.xWins == 626)
+        #expect(tally.oWins == 316)
+        #expect(tally.draws == 16)
+    }
+
+    @Test("Every reachable 1×1 and 2×2 position matches the rules model", arguments: [1, 2])
+    func testEveryReachableSmallBoardPosition(size: Int) throws {
+        let logic = try #require(GameLogic(boardSize: size))
+        var seen = Set<[Player?]>()
+        var tally = Tally()
+        explore(logic, Model(size: size), seen: &seen, tally: &tally)
+        #expect(tally.positions > 1)
+    }
+
+    @Test("A last move that fills the board and completes a line is a win, not a draw")
+    func testFullBoardLastMoveWin() throws {
+        // Final board (row 0 first):  O X X / X X O / O X O. X's ninth move, the
+        // centre, fills the board and completes the middle column.
+        let logic = try #require(GameLogic(boardSize: 3))
+        let moves = [(0, 1), (0, 0), (0, 2), (1, 2), (1, 0), (2, 0), (2, 1), (2, 2), (1, 1)]
+        for (index, (row, col)) in moves.enumerated() {
+            #expect(logic.makeMove(row: row, col: col) == .success, "move \(index)")
+        }
+        #expect(logic.gameState == .won(.x), "The ninth move completes X's middle column")
+        let line = logic.getWinningPatternCoordinates()?.map { [$0.row, $0.col] }
+        #expect(line == [[0, 1], [1, 1], [2, 1]])
+    }
+
+    @Test("Seeded random games with undo and reset match the rules model", arguments: [4, 5, 6, 7])
+    func testRandomGamesMatchModel(size: Int) throws {
+        let logic = try #require(GameLogic(boardSize: size))
+        let games = Int(ProcessInfo.processInfo.environment["ORACLE_GAMES"] ?? "") ?? 300
+        var rng = SeededGenerator(state: UInt64(size) &* 0x5EED)
+        var model = Model(size: size)
+        var history: [Int] = []
+        var finishedGames = 0
+        while finishedGames < games {
+            let roll = Int.random(in: 0..<10, using: &rng)
+            if roll == 0, let last = history.popLast() {
+                logic.undo()
+                model.cells[last] = nil
+            } else if model.state != .ongoing || roll == 1 && history.count > size {
+                logic.reset()
+                model = Model(size: size)
+                history.removeAll()
+                finishedGames += 1
+            } else {
+                let empty = model.cells.indices.filter { model.cells[$0] == nil }
+                let index = try #require(empty.randomElement(using: &rng))
+                #expect(logic.makeMove(row: index / size, col: index % size) == .success)
+                model.cells[index] = model.nextPlayer
+                history.append(index)
+            }
+            if let problem = mismatch(logic, model) {
+                Issue.record("size \(size), game \(finishedGames): \(problem)")
+                return
+            }
+        }
+    }
 }
 
 // swiftlint:enable file_length type_body_length
