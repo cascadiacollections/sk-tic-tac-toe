@@ -1,4 +1,4 @@
-ARG VARIANT="5.10"
+ARG VARIANT="6.4"
 FROM swift:${VARIANT}-jammy
 
 # Install necessary dependencies
@@ -34,8 +34,14 @@ RUN groupadd --gid $USER_GID $USERNAME \
 RUN echo "export PATH=/usr/bin:$PATH" >> /home/$USERNAME/.bashrc \
     && echo "export LANG=en_US.UTF-8" >> /home/$USERNAME/.bashrc
 
+# Tool versions are pinned: building either tool's default branch breaks whenever it
+# moves past the toolchain above (SwiftLint's main needs Foundation's URL.DirectoryHint,
+# which Swift 5.10 lacks). swift-format's major tracks Swift's (604 is Swift 6.4).
+ARG SWIFTLINT_VERSION=0.65.1
+ARG SWIFT_FORMAT_VERSION=604.0.0
+
 # Install SwiftLint
-RUN git clone https://github.com/realm/SwiftLint.git /tmp/SwiftLint \
+RUN git clone --depth 1 --branch ${SWIFTLINT_VERSION} https://github.com/realm/SwiftLint.git /tmp/SwiftLint \
     && cd /tmp/SwiftLint \
     && swift build -c release \
     && mv .build/release/swiftlint /usr/local/bin/ \
@@ -43,7 +49,7 @@ RUN git clone https://github.com/realm/SwiftLint.git /tmp/SwiftLint \
     && rm -rf /tmp/SwiftLint
 
 # Install swift-format
-RUN git clone https://github.com/apple/swift-format.git /tmp/swift-format \
+RUN git clone --depth 1 --branch ${SWIFT_FORMAT_VERSION} https://github.com/swiftlang/swift-format.git /tmp/swift-format \
     && cd /tmp/swift-format \
     && swift build -c release \
     && mv .build/release/swift-format /usr/local/bin/ \

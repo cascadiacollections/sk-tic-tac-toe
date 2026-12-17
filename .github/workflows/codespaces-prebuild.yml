@@ -56,7 +56,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
-            VARIANT=5.10
+            VARIANT=6.4
       
       - name: Summary
         run: |

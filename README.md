@@ -49,7 +49,7 @@ Get started in seconds with a fully configured cloud development environment:
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/cascadiacollections/sk-tic-tac-toe?quickstart=1)
 
 **What you get:**
-- Pre-configured Swift 5.10+ environment
+- Pre-configured Swift 6.4 environment
 - GitHub Copilot integration for AI-assisted coding
 - All development tools pre-installed (SwiftLint, swift-format)
 - Git hooks configured automatically
@@ -76,7 +76,7 @@ This project includes a complete DevContainer setup for VS Code development:
    ```
 
 3. **Start developing** with a pre-configured environment including:
-   - Swift 5.10+ 
+   - Swift 6.4 
    - SwiftLint and swift-format
    - Git hooks for code quality
    - VS Code extensions for Swift development
