@@ -26,6 +26,7 @@ let package = Package(
                 "MainMenuScene.swift"
             ],
             sources: [
+                "BoardAccessibility.swift",
                 "GameLogic.swift",
                 "GamePersistence.swift"
             ]

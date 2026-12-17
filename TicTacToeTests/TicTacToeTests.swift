@@ -1419,4 +1419,146 @@ struct BoardLayoutTests {
     }
 }
 
+// MARK: - Board accessibility
+
+/// Checks what VoiceOver says about the board: cell names follow the board as
+/// drawn (SpriteKit's y axis points up, so model row 0 is the bottom row), and
+/// labels, hints and announcements match the game on every reachable 3×3 position.
+@Suite
+@MainActor
+struct BoardAccessibilityTests {
+    private struct Tally {
+        var positions = 0
+        var moves = 0
+    }
+
+    @Test("Cell names follow the board as drawn: row 1 is the top row, column 1 the left column")
+    func cellNamesMatchTheLayout() throws {
+        for boardSize in 1...7 {
+            let layout = BoardLayout(sceneSize: CGSize(width: 390, height: 844), boardSize: boardSize)
+            let frame = layout.boardFrame
+            let inset = layout.cellSize / 4
+            // The cell under each corner of the board as drawn.
+            let corners = [
+                (CGPoint(x: frame.minX + inset, y: frame.maxY - inset), "Row 1, column 1"),
+                (CGPoint(x: frame.maxX - inset, y: frame.maxY - inset), "Row 1, column \(boardSize)"),
+                (CGPoint(x: frame.minX + inset, y: frame.minY + inset), "Row \(boardSize), column 1"),
+                (CGPoint(x: frame.maxX - inset, y: frame.minY + inset), "Row \(boardSize), column \(boardSize)")
+            ]
+            for (point, expected) in corners {
+                let cell = try #require(layout.cell(at: point))
+                let name = BoardAccessibility.cellName(row: cell.row, col: cell.col, boardSize: boardSize)
+                #expect(name == expected, "\(boardSize)×\(boardSize) at \(point)")
+            }
+
+            var names = Set<String>()
+            for row in 0..<boardSize {
+                for col in 0..<boardSize {
+                    names.insert(BoardAccessibility.cellName(row: row, col: col, boardSize: boardSize))
+                    let shown = BoardAccessibility.displayRow(ofModelRow: row, boardSize: boardSize)
+                    #expect(BoardAccessibility.modelRow(ofDisplayRow: shown, boardSize: boardSize) == row)
+                    #expect((1...boardSize).contains(shown))
+                    // A lower row number is drawn higher up, and the same row number at the same height.
+                    for other in 0..<boardSize {
+                        let otherShown = BoardAccessibility.displayRow(ofModelRow: other, boardSize: boardSize)
+                        let higher = layout.center(row: row, col: col).y > layout.center(row: other, col: col).y
+                        #expect(higher == (shown < otherShown), "\(boardSize)×\(boardSize) rows \(row), \(other)")
+                    }
+                }
+            }
+            #expect(names.count == boardSize * boardSize, "cell names are not unique on \(boardSize)×\(boardSize)")
+        }
+    }
+
+    /// Checks every cell's label and hint against the game, then plays each
+    /// legal move, checks its announcement and the undo's, and recurses.
+    private func explore(_ logic: GameLogic, seen: inout Set<[UInt64]>, tally: inout Tally) throws {
+        let position = logic.snapshot()
+        guard seen.insert([position.xBoard, position.oBoard]).inserted else {
+            return
+        }
+        tally.positions += 1
+        let size = logic.boardSize
+        let state = logic.gameState
+        let mover = logic.currentPlayer
+        let status = BoardAccessibility.status(state: state, currentPlayer: mover)
+        switch state {
+        case .ongoing: #expect(status == "\(BoardAccessibility.mark(mover))'s turn")
+        case .won(let winner): #expect(status == "\(BoardAccessibility.mark(winner)) wins")
+        case .draw: #expect(status == "Draw")
+        }
+
+        for row in 0..<size {
+            for col in 0..<size {
+                let occupant = logic.getPlayerAt(row: row, col: col)
+                let label = BoardAccessibility.cellLabel(row: row, col: col, boardSize: size, occupant: occupant)
+                let name = BoardAccessibility.cellName(row: row, col: col, boardSize: size)
+                #expect(label == "\(name), \(occupant.map(BoardAccessibility.mark) ?? "empty")")
+
+                // A cell is offered as playable exactly when the move is legal.
+                let hint = BoardAccessibility.cellHint(occupant: occupant, state: state, currentPlayer: mover)
+                let probe = try #require(GameLogic.restored(from: logic.snapshot()))
+                let legal = probe.makeMove(row: row, col: col) == .success
+                #expect((hint != nil) == legal, "\(name) in \(logic.snapshot())")
+                guard legal else {
+                    continue
+                }
+                #expect(hint == "Double-tap to place \(BoardAccessibility.mark(mover))")
+
+                #expect(logic.makeMove(row: row, col: col) == .success)
+                tally.moves += 1
+                let move = MoveRecord(row: row, col: col, player: mover)
+                let spoken = BoardAccessibility.announcement(
+                    after: move,
+                    boardSize: size,
+                    state: logic.gameState,
+                    currentPlayer: logic.currentPlayer
+                )
+                let result: String
+                switch logic.gameState {
+                case .ongoing: result = "\(BoardAccessibility.mark(mover.next))'s turn."
+                case .won(let winner):
+                    #expect(winner == mover)
+                    result = "\(BoardAccessibility.mark(mover)) wins."
+                case .draw: result = "Draw."
+                }
+                #expect(spoken == "\(BoardAccessibility.mark(mover)), \(name). \(result)")
+
+                try explore(logic, seen: &seen, tally: &tally)
+
+                let undone = try #require(logic.undo())
+                #expect(undone == move)
+                #expect(
+                    BoardAccessibility.undoAnnouncement(of: undone, boardSize: size, currentPlayer: logic.currentPlayer)
+                        == "Undid \(BoardAccessibility.mark(mover)), \(name). \(BoardAccessibility.mark(mover))'s turn."
+                )
+            }
+        }
+    }
+
+    @Test("Labels, hints and announcements match the game on every reachable 3×3 position")
+    func everyReachablePosition() throws {
+        let logic = try #require(GameLogic(boardSize: 3))
+        var seen = Set<[UInt64]>()
+        var tally = Tally()
+        try explore(logic, seen: &seen, tally: &tally)
+        #expect(tally.positions == 5_478)
+    }
+
+    @Test("Score, stats and new-game text")
+    func scoreAndNewGame() {
+        #expect(BoardAccessibility.score(xWins: 2, oWins: 0, draws: 1) == "Score: X 2, O 0, draws 1")
+        #expect(BoardAccessibility.newGameAnnouncement == "New game. X's turn.")
+        #expect(BoardAccessibility.lifetimeStats(LifetimeStats()) == "No games played yet")
+        #expect(
+            BoardAccessibility.lifetimeStats(LifetimeStats(xWins: 1, oWins: 0, draws: 0))
+                == "Lifetime: 1 game. X 1, O 0, draws 0"
+        )
+        #expect(
+            BoardAccessibility.lifetimeStats(LifetimeStats(xWins: .max, oWins: 2, draws: 3))
+                == "Lifetime: \(Int.max) games. X \(Int.max), O 2, draws 3"
+        )
+    }
+}
+
 // swiftlint:enable file_length type_body_length
