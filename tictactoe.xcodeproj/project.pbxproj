@@ -23,6 +23,9 @@
 		0BEDDA612CD1F9D700DC5330 /* GameLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BEDDA5E2CD1F9D700DC5330 /* GameLogic.swift */; };
 		0BEDDB012DF0010000DC5330 /* MainMenuScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BEDDB002DF0010000DC5330 /* MainMenuScene.swift */; };
 		0BEDDB022DF0010000DC5330 /* MainMenuScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BEDDB002DF0010000DC5330 /* MainMenuScene.swift */; };
+		0BACC0022EF0010000DC5330 /* BoardAccessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BACC0012EF0010000DC5330 /* BoardAccessibility.swift */; };
+		0BACC0032EF0010000DC5330 /* BoardAccessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BACC0012EF0010000DC5330 /* BoardAccessibility.swift */; };
+		0BACC0042EF0010000DC5330 /* BoardAccessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BACC0012EF0010000DC5330 /* BoardAccessibility.swift */; };
 		0BEDDB042DF0010000DC5330 /* GamePersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BEDDB032DF0010000DC5330 /* GamePersistence.swift */; };
 		0BEDDB052DF0010000DC5330 /* GamePersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BEDDB032DF0010000DC5330 /* GamePersistence.swift */; };
 		0BFA11012DF0F10000DC5330 /* GameLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BEDDA5E2CD1F9D700DC5330 /* GameLogic.swift */; };
@@ -60,6 +63,7 @@
 		0BD7A2122C18021E00378A1D /* .gitignore */ = {isa = PBXFileReference; lastKnownFileType = text; path = .gitignore; sourceTree = "<group>"; };
 		0BEDDA5E2CD1F9D700DC5330 /* GameLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameLogic.swift; sourceTree = "<group>"; };
 		0BEDDB002DF0010000DC5330 /* MainMenuScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenuScene.swift; sourceTree = "<group>"; };
+		0BACC0012EF0010000DC5330 /* BoardAccessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardAccessibility.swift; sourceTree = "<group>"; };
 		0BEDDB032DF0010000DC5330 /* GamePersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamePersistence.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -118,6 +122,7 @@
 				0BEDDA5E2CD1F9D700DC5330 /* GameLogic.swift */,
 				0BEDDB002DF0010000DC5330 /* MainMenuScene.swift */,
 				0BEDDB032DF0010000DC5330 /* GamePersistence.swift */,
+				0BACC0012EF0010000DC5330 /* BoardAccessibility.swift */,
 			);
 			path = "tictactoe Shared";
 			sourceTree = "<group>";
@@ -296,6 +301,7 @@
 			files = (
 				0BFA11012DF0F10000DC5330 /* GameLogic.swift in Sources */,
 				0BFA11022DF0F10000DC5330 /* GamePersistence.swift in Sources */,
+				0BACC0042EF0010000DC5330 /* BoardAccessibility.swift in Sources */,
 				0B71F6712CD5E78D007B1D5C /* tictactoeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -309,6 +315,7 @@
 				0BEDDA612CD1F9D700DC5330 /* GameLogic.swift in Sources */,
 				0BEDDB012DF0010000DC5330 /* MainMenuScene.swift in Sources */,
 				0BEDDB042DF0010000DC5330 /* GamePersistence.swift in Sources */,
+				0BACC0022EF0010000DC5330 /* BoardAccessibility.swift in Sources */,
 				0BD7A1CD2C17A6B600378A1D /* AppDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -322,6 +329,7 @@
 				0BEDDA602CD1F9D700DC5330 /* GameLogic.swift in Sources */,
 				0BEDDB022DF0010000DC5330 /* MainMenuScene.swift in Sources */,
 				0BEDDB052DF0010000DC5330 /* GamePersistence.swift in Sources */,
+				0BACC0032EF0010000DC5330 /* BoardAccessibility.swift in Sources */,
 				0BD7A1ED2C17A6B600378A1D /* AppDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
