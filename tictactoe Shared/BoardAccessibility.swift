@@ -88,6 +88,16 @@ public enum BoardAccessibility {
         "Score: X \(xWins), O \(oWins), draws \(draws)"
     }
 
+    /// The lifetime stats on the menu, spoken.
+    public static func lifetimeStats(_ stats: LifetimeStats) -> String {
+        let total = stats.totalGames
+        guard total > 0 else {
+            return "No games played yet"
+        }
+        let games = "Lifetime: \(total) game\(total == 1 ? "" : "s")"
+        return "\(games). X \(stats.xWins), O \(stats.oWins), draws \(stats.draws)"
+    }
+
     /// The status row's hint once the game is over.
     public static let playAgainHint = "Double-tap to start a new game"
 

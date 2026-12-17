@@ -57,6 +57,13 @@ class GameScene: SKScene {
     private var undoButtonNode: SKNode?
     private var undoButtonLabel: SKLabelNode?
 
+    #if os(iOS)
+    /// VoiceOver elements, listed on the SKView because SpriteKit nodes are
+    /// invisible to VoiceOver on iOS. Kept for the scene's life so VoiceOver
+    /// focus survives each refresh.
+    private var accessibilityElementSet: GameAccessibilityElements?
+    #endif
+
     private static let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.cascadiacollections.tictactoe",
         category: "GameScene"
@@ -115,6 +122,15 @@ class GameScene: SKScene {
     override func didMove(to view: SKView) {
         Self.log.debug("didMove size=\(self.size.width)x\(self.size.height)")
         setupBoard(fadeIn: true)
+        #if os(iOS)
+        UIAccessibility.post(notification: .screenChanged, argument: accessibilityElementSet?.status)
+        #endif
+    }
+
+    override func willMove(from view: SKView) {
+        #if os(iOS)
+        releaseAccessibilityElements(of: view, owned: accessibilityElementSet?.status)
+        #endif
     }
 
     override func didChangeSize(_ oldSize: CGSize) {
@@ -183,7 +199,7 @@ class GameScene: SKScene {
                 cell.position = position(forRow: row, col: col)
                 cell.name = "cell_\(row)_\(col)"
                 cell.isAccessibilityElement = true
-                cell.accessibilityLabel = Self.cellAccessibilityLabel(row: row, col: col, player: nil)
+                cell.accessibilityLabel = cellAccessibilityLabel(row: row, col: col, player: nil)
                 cell.addChild(makeCellBorderNode())
                 boardNode?.addChild(cell)
                 cellNodes[row][col] = cell
@@ -232,6 +248,7 @@ class GameScene: SKScene {
 
         let (container, _) = makePillButton(
             title: "≡ Menu",
+            accessibilityLabel: "Menu",
             name: "menuButton",
             size: CGSize(width: buttonWidth, height: buttonHeight)
         )
@@ -249,6 +266,7 @@ class GameScene: SKScene {
 
         let (container, label) = makePillButton(
             title: "↶ Undo",
+            accessibilityLabel: "Undo",
             name: "undoButton",
             size: CGSize(width: buttonWidth, height: buttonHeight)
         )
@@ -275,13 +293,18 @@ class GameScene: SKScene {
 
     /// Factory for rounded HUD buttons. Returns the container and its label so
     /// callers can restyle the text (e.g. to show a disabled state).
-    private func makePillButton(title: String, name: String, size: CGSize) -> (SKNode, SKLabelNode) {
+    private func makePillButton(
+        title: String,
+        accessibilityLabel: String,
+        name: String,
+        size: CGSize
+    ) -> (SKNode, SKLabelNode) {
         let container = SKNode()
         container.name = name
         container.zPosition = 6
         container.userData = ["hitW": size.width, "hitH": size.height]
         container.isAccessibilityElement = true
-        container.accessibilityLabel = title
+        container.accessibilityLabel = accessibilityLabel
 
         let bg = SKShapeNode(
             rect: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height),
@@ -319,6 +342,7 @@ class GameScene: SKScene {
         // Dim the Undo button when there's nothing to undo.
         undoButtonNode?.alpha = gameLogic.canUndo ? 1.0 : 0.35
         undoButtonLabel?.fontColor = gameLogic.canUndo ? GameColor.label : GameColor.secondaryLabel
+        refreshAccessibility()
     }
 
     // MARK: - Coordinate Helpers
@@ -368,72 +392,7 @@ class GameScene: SKScene {
         guard let (row, col) = cellCoordinates(from: location) else {
             return
         }
-        let mover = gameLogic.currentPlayer
-        switch gameLogic.makeMove(row: row, col: col) {
-        case .success:
-            Self.log.info("Move \(mover.symbol) at (\(row), \(col))")
-            updateTile(row: row, col: col, player: mover)
-            checkGameState()
-            persistCurrentState()
-        case .failurePositionTaken:
-            Self.log.debug("Cell (\(row), \(col)) already taken")
-            animateCellShake(row: row, col: col)
-        case .failureInvalidCoordinates:
-            Self.log.error("Invalid coords (\(row), \(col)) reached handleInteraction")
-        case .failureGameAlreadyOver:
-            Self.log.debug("Move attempted after game ended")
-        }
-    }
-
-    // MARK: - Undo
-
-    private func performUndo() {
-        guard !isResetting, gameLogic.canUndo else {
-            return
-        }
-
-        // Capture the terminal state *before* the undo clears it, so we know
-        // whether to roll back a win or a draw from the session scores.
-        let priorState = gameLogic.gameState
-        guard let reverted = gameLogic.undo() else {
-            return
-        }
-        Self.log.info("Undid \(reverted.player.symbol) at (\(reverted.row), \(reverted.col))")
-
-        switch priorState {
-        case .won(let winner):
-            dismissGameOverUI()
-            if winner == .x { xWins = max(0, xWins - 1) } else { oWins = max(0, oWins - 1) }
-        case .draw:
-            dismissGameOverUI()
-            draws = max(0, draws - 1)
-        case .ongoing:
-            break
-        }
-
-        removeTile(row: reverted.row, col: reverted.col)
-        StatsStore.rollBack(priorState)
-        updateHUD()
-        persistCurrentState()
-    }
-
-    private func dismissGameOverUI() {
-        childNode(withName: "//gameOverContainer")?.removeFromParent()
-        winningLineNode?.removeFromParent()
-        winningLineNode = nil
-    }
-
-    private func removeTile(row: Int, col: Int) {
-        guard let cellOpt = cellNodes[safe: row]?[safe: col], let cell = cellOpt else {
-            return
-        }
-        cell.accessibilityLabel = Self.cellAccessibilityLabel(row: row, col: col, player: nil)
-        for child in cell.children where child is SKLabelNode {
-            child.run(.sequence([
-                .scale(to: 0, duration: 0.08),
-                .removeFromParent()
-            ]))
-        }
+        playMove(row: row, col: col)
     }
 
     // MARK: - Persistence
@@ -484,7 +443,7 @@ class GameScene: SKScene {
         label.horizontalAlignmentMode = .center
         label.setScale(animated ? 0 : 1)
         cell.addChild(label)
-        cell.accessibilityLabel = Self.cellAccessibilityLabel(row: row, col: col, player: player)
+        cell.accessibilityLabel = cellAccessibilityLabel(row: row, col: col, player: player)
         if animated {
             label.run(.sequence([
                 .scale(to: 1.2, duration: 0.10),
@@ -638,7 +597,7 @@ class GameScene: SKScene {
             for col in 0..<boardSize {
                 guard let cellOpt = cellNodes[safe: row]?[safe: col],
                       let cell = cellOpt else { continue }
-                cell.accessibilityLabel = Self.cellAccessibilityLabel(row: row, col: col, player: nil)
+                cell.accessibilityLabel = cellAccessibilityLabel(row: row, col: col, player: nil)
                 let symbolChildren = cell.children.filter { $0 is SKLabelNode }
                 symbolChildren.forEach { node in
                     node.run(.sequence([
@@ -665,6 +624,8 @@ class GameScene: SKScene {
             self.isResetting = false
         }
 
+        refreshAccessibility()
+        announceForAccessibility(BoardAccessibility.newGameAnnouncement)
         Self.log.info("Game reset")
     }
 
@@ -684,9 +645,10 @@ class GameScene: SKScene {
 
     // MARK: - Helpers
 
-    private static func cellAccessibilityLabel(row: Int, col: Int, player: Player?) -> String {
-        let content = player.map { $0 == .x ? "X" : "O" } ?? "empty"
-        return "Row \(row + 1), column \(col + 1), \(content)"
+    /// The cell's label, naming rows as drawn: row 1 is the top row, which is
+    /// model row `boardSize - 1` because SpriteKit's y axis points up.
+    private func cellAccessibilityLabel(row: Int, col: Int, player: Player?) -> String {
+        BoardAccessibility.cellLabel(row: row, col: col, boardSize: boardSize, occupant: player)
     }
 
     private func makeCellBorderNode() -> SKShapeNode {
@@ -698,6 +660,152 @@ class GameScene: SKScene {
         border.lineWidth = 2.5
         border.fillColor = GameColor.systemGray6
         return border
+    }
+}
+
+// MARK: - Moves and undo
+
+extension GameScene {
+    /// Plays the current player's mark at (`row`, `col`), from a tap or from VoiceOver.
+    /// - Returns: `true` if the move was played.
+    @discardableResult
+    private func playMove(row: Int, col: Int) -> Bool {
+        guard !isResetting else {
+            return false
+        }
+        let mover = gameLogic.currentPlayer
+        switch gameLogic.makeMove(row: row, col: col) {
+        case .success:
+            Self.log.info("Move \(mover.symbol) at (\(row), \(col))")
+            updateTile(row: row, col: col, player: mover)
+            checkGameState()
+            persistCurrentState()
+            announceForAccessibility(BoardAccessibility.announcement(
+                after: MoveRecord(row: row, col: col, player: mover),
+                boardSize: boardSize,
+                state: gameLogic.gameState,
+                currentPlayer: gameLogic.currentPlayer
+            ))
+            return true
+        case .failurePositionTaken:
+            Self.log.debug("Cell (\(row), \(col)) already taken")
+            animateCellShake(row: row, col: col)
+        case .failureInvalidCoordinates:
+            Self.log.error("Invalid coords (\(row), \(col)) reached handleInteraction")
+        case .failureGameAlreadyOver:
+            Self.log.debug("Move attempted after game ended")
+        }
+        return false
+    }
+
+    private func performUndo() {
+        guard !isResetting, gameLogic.canUndo else {
+            return
+        }
+
+        // Capture the terminal state *before* the undo clears it, so we know
+        // whether to roll back a win or a draw from the session scores.
+        let priorState = gameLogic.gameState
+        guard let reverted = gameLogic.undo() else {
+            return
+        }
+        Self.log.info("Undid \(reverted.player.symbol) at (\(reverted.row), \(reverted.col))")
+
+        switch priorState {
+        case .won(let winner):
+            dismissGameOverUI()
+            if winner == .x { xWins = max(0, xWins - 1) } else { oWins = max(0, oWins - 1) }
+        case .draw:
+            dismissGameOverUI()
+            draws = max(0, draws - 1)
+        case .ongoing:
+            break
+        }
+
+        removeTile(row: reverted.row, col: reverted.col)
+        StatsStore.rollBack(priorState)
+        updateHUD()
+        persistCurrentState()
+        announceForAccessibility(BoardAccessibility.undoAnnouncement(
+            of: reverted,
+            boardSize: boardSize,
+            currentPlayer: gameLogic.currentPlayer
+        ))
+    }
+
+    private func dismissGameOverUI() {
+        childNode(withName: "//gameOverContainer")?.removeFromParent()
+        winningLineNode?.removeFromParent()
+        winningLineNode = nil
+    }
+
+    private func removeTile(row: Int, col: Int) {
+        guard let cellOpt = cellNodes[safe: row]?[safe: col], let cell = cellOpt else {
+            return
+        }
+        cell.accessibilityLabel = cellAccessibilityLabel(row: row, col: col, player: nil)
+        for child in cell.children where child is SKLabelNode {
+            child.run(.sequence([
+                .scale(to: 0, duration: 0.08),
+                .removeFromParent()
+            ]))
+        }
+    }
+}
+
+// MARK: - Accessibility
+
+extension GameScene {
+    /// Lists the status, the Menu and Undo buttons, the cells (top row first)
+    /// and the score as VoiceOver elements on the view, and keeps their labels,
+    /// states and frames current. Without them VoiceOver found nothing on the
+    /// board on iOS.
+    func refreshAccessibility() {
+        #if os(iOS)
+        guard let view else {
+            return
+        }
+        if accessibilityElementSet == nil {
+            // Each element runs the same code as the tap it stands for.
+            accessibilityElementSet = GameAccessibilityElements(
+                view: view,
+                boardSize: boardSize,
+                actions: .init(
+                    playAgain: { [weak self] in
+                        guard let self, self.isGameOver, !self.isResetting else {
+                            return false
+                        }
+                        self.resetGame()
+                        return true
+                    },
+                    menu: { [weak self] in
+                        guard let self, !self.isResetting else {
+                            return false
+                        }
+                        self.returnToMainMenu()
+                        return true
+                    },
+                    undo: { [weak self] in
+                        guard let self, self.gameLogic.canUndo, !self.isResetting else {
+                            return false
+                        }
+                        self.performUndo()
+                        return true
+                    },
+                    play: { [weak self] row, col in
+                        self?.playMove(row: row, col: col) ?? false
+                    }
+                )
+            )
+        }
+        accessibilityElementSet?.update(
+            scene: self,
+            view: view,
+            layout: layout,
+            logic: gameLogic,
+            score: (xWins: xWins, oWins: oWins, draws: draws)
+        )
+        #endif
     }
 }
 

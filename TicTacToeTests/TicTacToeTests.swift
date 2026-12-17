@@ -1545,10 +1545,19 @@ struct BoardAccessibilityTests {
         #expect(tally.positions == 5_478)
     }
 
-    @Test("Score and new-game text")
+    @Test("Score, stats and new-game text")
     func scoreAndNewGame() {
         #expect(BoardAccessibility.score(xWins: 2, oWins: 0, draws: 1) == "Score: X 2, O 0, draws 1")
         #expect(BoardAccessibility.newGameAnnouncement == "New game. X's turn.")
+        #expect(BoardAccessibility.lifetimeStats(LifetimeStats()) == "No games played yet")
+        #expect(
+            BoardAccessibility.lifetimeStats(LifetimeStats(xWins: 1, oWins: 0, draws: 0))
+                == "Lifetime: 1 game. X 1, O 0, draws 0"
+        )
+        #expect(
+            BoardAccessibility.lifetimeStats(LifetimeStats(xWins: .max, oWins: 2, draws: 3))
+                == "Lifetime: \(Int.max) games. X \(Int.max), O 2, draws 3"
+        )
     }
 }
 

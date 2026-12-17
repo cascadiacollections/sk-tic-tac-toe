@@ -26,8 +26,16 @@ final class MainMenuScene: SKScene {
     // MARK: - State
 
     private var boardSizeButtons: [(node: SKNode, boardSize: Int)] = []
+    private var titleLabel: SKLabelNode?
+    private var subtitleLabel: SKLabelNode?
     private var statsLabel: SKLabelNode?
     private var resetStatsButton: SKNode?
+
+    #if os(iOS)
+    /// VoiceOver elements, listed on the SKView because SpriteKit nodes are
+    /// invisible to VoiceOver on iOS. Rebuilt with the menu.
+    private var menuAccessibilityElements: [UIAccessibilityElement] = []
+    #endif
 
     private static let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.cascadiacollections.tictactoe",
@@ -53,6 +61,15 @@ final class MainMenuScene: SKScene {
     override func didMove(to view: SKView) {
         Self.log.debug("didMove size=\(self.size.width)x\(self.size.height)")
         buildMenu()
+        #if os(iOS)
+        UIAccessibility.post(notification: .screenChanged, argument: menuAccessibilityElements.first)
+        #endif
+    }
+
+    override func willMove(from view: SKView) {
+        #if os(iOS)
+        releaseAccessibilityElements(of: view, owned: menuAccessibilityElements.first)
+        #endif
     }
 
     override func didChangeSize(_ oldSize: CGSize) {
@@ -81,6 +98,7 @@ final class MainMenuScene: SKScene {
         title.position = CGPoint(x: 0, y: unit * 3.5)
         title.zPosition = 5
         addChild(title)
+        titleLabel = title
 
         let subtitle = SKLabelNode(text: "Choose a board size")
         subtitle.fontName = "HelveticaNeue"
@@ -91,9 +109,11 @@ final class MainMenuScene: SKScene {
         subtitle.position = CGPoint(x: 0, y: unit * 2.55)
         subtitle.zPosition = 5
         addChild(subtitle)
+        subtitleLabel = subtitle
 
         layoutBoardSizeButtons(unit: unit)
         layoutStatsFooter(unit: unit)
+        refreshAccessibility()
     }
 
     private func layoutBoardSizeButtons(unit: CGFloat) {
@@ -112,6 +132,7 @@ final class MainMenuScene: SKScene {
                 fontSize: unit * 0.7
             )
             button.position = CGPoint(x: 0, y: y - unit * 0.4)
+            button.accessibilityLabel = "\(boardSize) by \(boardSize) board"
             addChild(button)
             boardSizeButtons.append((button, boardSize))
             y -= buttonHeight + spacing
@@ -146,6 +167,7 @@ final class MainMenuScene: SKScene {
             fontSize: unit * 0.32
         )
         reset.name = "resetStatsButton"
+        reset.accessibilityLabel = "Reset stats"
         reset.position = CGPoint(x: 0, y: -unit * 4.25)
         addChild(reset)
         resetStatsButton = reset
@@ -171,6 +193,7 @@ final class MainMenuScene: SKScene {
             resetStatsButton?.removeFromParent()
             resetStatsButton = nil
         }
+        refreshAccessibility()
     }
 
     private func makeButton(title: String, size: CGSize, fontSize: CGFloat) -> SKNode {
@@ -219,9 +242,7 @@ final class MainMenuScene: SKScene {
 
     private func handleSelection(at location: CGPoint) {
         if let reset = resetStatsButton, reset.calculateAccumulatedFrame().contains(location) {
-            animateButton(reset) { [weak self] in
-                self?.resetStats()
-            }
+            pressResetStats(reset)
             return
         }
         guard let hit = boardSizeButtons.first(where: {
@@ -229,10 +250,81 @@ final class MainMenuScene: SKScene {
         }) else {
             return
         }
-        Self.log.info("Menu selection: \(hit.boardSize)x\(hit.boardSize)")
-        animateButton(hit.node) { [weak self] in
-            self?.startGame(boardSize: hit.boardSize)
+        pressBoardSize(hit.boardSize, button: hit.node)
+    }
+
+    private func pressResetStats(_ button: SKNode) {
+        animateButton(button) { [weak self] in
+            self?.resetStats()
         }
+    }
+
+    private func pressBoardSize(_ boardSize: Int, button: SKNode) {
+        Self.log.info("Menu selection: \(boardSize)x\(boardSize)")
+        animateButton(button) { [weak self] in
+            self?.startGame(boardSize: boardSize)
+        }
+    }
+
+    // MARK: - Accessibility
+
+    /// Lists the title, the board sizes, the stats and Reset Stats as VoiceOver
+    /// elements on the view, top to bottom. Without them VoiceOver found
+    /// nothing on the menu on iOS, so a game could not be started with it.
+    private func refreshAccessibility() {
+        #if os(iOS)
+        guard let view else {
+            return
+        }
+        var elements: [UIAccessibilityElement] = []
+        func add(
+            _ node: SKNode?,
+            label: String?,
+            traits: UIAccessibilityTraits,
+            action: (@MainActor () -> Bool)? = nil
+        ) {
+            guard let node, let label else {
+                return
+            }
+            let element = ActionAccessibilityElement(accessibilityContainer: view)
+            element.accessibilityLabel = label
+            element.accessibilityTraits = traits
+            element.onActivate = action
+            element.accessibilityFrameInContainerSpace = viewRect(
+                forSceneRect: node.calculateAccumulatedFrame(),
+                in: view
+            )
+            elements.append(element)
+        }
+        add(titleLabel, label: titleLabel?.text, traits: .header)
+        add(subtitleLabel, label: subtitleLabel?.text, traits: .staticText)
+        for (node, boardSize) in boardSizeButtons {
+            add(node, label: node.accessibilityLabel, traits: .button) { [weak self, weak node] in
+                guard let self, let node else {
+                    return false
+                }
+                self.pressBoardSize(boardSize, button: node)
+                return true
+            }
+        }
+        add(statsLabel, label: BoardAccessibility.lifetimeStats(StatsStore.load()), traits: .staticText)
+        if let reset = resetStatsButton {
+            add(reset, label: reset.accessibilityLabel, traits: .button) { [weak self, weak reset] in
+                guard let self, let reset else {
+                    return false
+                }
+                self.pressResetStats(reset)
+                return true
+            }
+        }
+        // Reset Stats came or went: VoiceOver must re-read the screen.
+        let elementsChanged = !menuAccessibilityElements.isEmpty && menuAccessibilityElements.count != elements.count
+        menuAccessibilityElements = elements
+        view.accessibilityElements = elements
+        if elementsChanged {
+            UIAccessibility.post(notification: .layoutChanged, argument: nil)
+        }
+        #endif
     }
 
     private func animateButton(_ node: SKNode, completion: @escaping () -> Void) {
