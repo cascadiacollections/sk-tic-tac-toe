@@ -218,6 +218,11 @@ public enum GamePersistence {
                 clear()
                 return nil
             }
+            guard GameLogic.restored(from: game.snapshot) != nil else {
+                log.error("Stored game snapshot is invalid — clearing")
+                clear()
+                return nil
+            }
             return game
         } catch {
             log.error("Failed to decode persisted game: \(error.localizedDescription)")
