@@ -121,6 +121,10 @@ public enum StatsStore {
     /// stored payload is corrupt (clearing corrupt data from storage).
     public static func load() -> LifetimeStats {
         guard let data = defaults.data(forKey: storageKey) else {
+            if defaults.object(forKey: storageKey) != nil {
+                log.error("Stored lifetime stats is not Data — clearing")
+                reset()
+            }
             return .init()
         }
         do {
@@ -211,6 +215,10 @@ public enum GamePersistence {
     /// saved game is no longer in progress (won / drawn).
     public static func load() -> PersistedGame? {
         guard let data = defaults.data(forKey: storageKey) else {
+            if defaults.object(forKey: storageKey) != nil {
+                log.error("Stored game is not Data — clearing")
+                clear()
+            }
             return nil
         }
         do {

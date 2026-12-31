@@ -1007,6 +1007,29 @@ final class GameLogicTests {
         }
     }
 
+    @Test("StatsStore and GamePersistence clear non-Data values on load")
+    func testStoresClearNonDataPayloads() {
+        resetPersistenceStores()
+        defer { resetPersistenceStores() }
+
+        let invalidValues: [Any] = ["corrupt", 42, ["xWins": 1]]
+        for value in invalidValues {
+            UserDefaults.standard.set(value, forKey: StatsStore.storageKey)
+            #expect(StatsStore.load() == LifetimeStats(), "Non-Data stats should load as zero")
+            #expect(
+                UserDefaults.standard.object(forKey: StatsStore.storageKey) == nil,
+                "Non-Data stats should be removed from storage"
+            )
+
+            UserDefaults.standard.set(value, forKey: GamePersistence.storageKey)
+            #expect(GamePersistence.load() == nil, "Non-Data saved game should fail to load")
+            #expect(
+                UserDefaults.standard.object(forKey: GamePersistence.storageKey) == nil,
+                "Non-Data saved game should be removed from storage"
+            )
+        }
+    }
+
     @Test("Saved games with negative session scores are rejected and cleared")
     func testNegativeSessionScoresAreRejected() throws {
         resetPersistenceStores()
