@@ -1013,6 +1013,43 @@ final class GameLogicTests {
         )
     }
 
+    @Test("GamePersistence rejects and clears saved games with invalid snapshots")
+    func testGamePersistenceClearsInvalidSnapshots() throws {
+        resetPersistenceStores()
+        defer { resetPersistenceStores() }
+
+        let hugeBoard = """
+        {"snapshot":{"boardSize":4294967296,"xBoard":0,"oBoard":0,"currentPlayer":1,
+        "gameState":{"ongoing":{}},"moveHistory":[]},"xWins":0,"oWins":0,"draws":0}
+        """
+        let overlapping = PersistedGame(
+            snapshot: GameSnapshot(
+                boardSize: 3,
+                xBoard: 1,
+                oBoard: 1,
+                currentPlayer: .o,
+                gameState: .ongoing,
+                moveHistory: []
+            ),
+            xWins: 0,
+            oWins: 0,
+            draws: 0
+        )
+        let payloads = [
+            Data(hugeBoard.utf8),
+            try JSONEncoder().encode(overlapping)
+        ]
+
+        for payload in payloads {
+            UserDefaults.standard.set(payload, forKey: GamePersistence.storageKey)
+            #expect(GamePersistence.load() == nil, "Invalid saved snapshot should not load")
+            #expect(
+                UserDefaults.standard.data(forKey: GamePersistence.storageKey) == nil,
+                "Invalid saved snapshot should be removed from storage"
+            )
+        }
+    }
+
     @Test("Huge stored counts saturate instead of trapping")
     func testHugeCountsSaturate() {
         resetPersistenceStores()
