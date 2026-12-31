@@ -117,7 +117,8 @@ public enum StatsStore {
 
     private static let defaults: UserDefaults = .standard
 
-    /// Loads the stored lifetime stats, or an empty record if none exist.
+    /// Loads the stored lifetime stats, or an empty record if none exist or the
+    /// stored payload is corrupt (clearing corrupt data from storage).
     public static func load() -> LifetimeStats {
         guard let data = defaults.data(forKey: storageKey) else {
             return .init()
@@ -126,6 +127,7 @@ public enum StatsStore {
             return try JSONDecoder().decode(LifetimeStats.self, from: data)
         } catch {
             log.error("Failed to decode lifetime stats: \(error.localizedDescription)")
+            reset()
             return .init()
         }
     }

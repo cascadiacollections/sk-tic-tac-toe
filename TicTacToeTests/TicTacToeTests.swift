@@ -987,6 +987,26 @@ final class GameLogicTests {
         #expect(StatsStore.load() == LifetimeStats(), "Corrupt stats payloads should decode to empty stats")
     }
 
+    @Test("StatsStore clears corrupt and negative lifetime stats payloads")
+    func testStatsStoreClearsCorruptPayloads() {
+        resetPersistenceStores()
+        defer { resetPersistenceStores() }
+
+        let payloads = [
+            Data("not-json".utf8),
+            Data(#"{"xWins":-5,"oWins":0,"draws":0}"#.utf8)
+        ]
+
+        for payload in payloads {
+            UserDefaults.standard.set(payload, forKey: StatsStore.storageKey)
+            #expect(StatsStore.load() == LifetimeStats(), "Corrupt stats should load as zero")
+            #expect(
+                UserDefaults.standard.data(forKey: StatsStore.storageKey) == nil,
+                "Corrupt stats should be removed from storage"
+            )
+        }
+    }
+
     @Test("Saved games with negative session scores are rejected and cleared")
     func testNegativeSessionScoresAreRejected() throws {
         resetPersistenceStores()
