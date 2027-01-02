@@ -1370,6 +1370,7 @@ struct BoardLayoutTests {
         let boardTop = layout.boardFrame.maxY
         let resultPadding = min(BoardLayout.resultPadding, cell * 0.1)
         let buttonHalf = cell * BoardLayout.buttonHeight / 2
+        let buttonHalfWidth = cell * BoardLayout.buttonWidth / 2
         let statusTop = layout.statusRowY + halfText(0.42, layout) + resultPadding
         let statusBottom = layout.statusRowY - halfText(0.42, layout) - resultPadding
         let scoreBottom = layout.scoreRowY - halfText(0.22, layout)
@@ -1377,7 +1378,8 @@ struct BoardLayoutTests {
             (layout.boardFrame.width <= layout.sceneSize.width * 0.9 + 1e-6, "board wider than 90% of the scene"),
             (statusTop <= half.height + 1e-6, "result row above the top edge"),
             (layout.hintRowY - halfText(0.2, layout) >= -half.height - 1e-6, "hint row below the bottom edge"),
-            (layout.boardFrame.maxX <= half.width, "buttons past the side edges"),
+            (layout.buttonCenterOffset + buttonHalfWidth <= half.width, "buttons past the side edges"),
+            (layout.buttonCenterOffset > buttonHalfWidth, "buttons overlap"),
             (statusBottom >= layout.buttonRowY + buttonHalf - 1e-6, "status row overlaps the buttons"),
             (layout.buttonRowY - buttonHalf >= boardTop, "buttons overlap the board"),
             (layout.scoreRowY + halfText(0.22, layout) <= layout.boardFrame.minY, "score overlaps the board"),
@@ -1421,6 +1423,15 @@ struct BoardLayoutTests {
         // On 3×3 the turn indicator ("X's turn", ~1.1 cells wide) used to sit between
         // buttons only 0.3 cells apart; it now has its own row.
         #expect(phone.statusRowY > phone.buttonRowY + phone.cellSize * BoardLayout.buttonHeight)
+    }
+
+    @Test("Narrow scenes leave room for both HUD buttons on small boards", arguments: [1, 2])
+    func smallBoardButtonSpace(boardSize: Int) {
+        let sceneSize = CGSize(width: 240, height: 800)
+        let layout = BoardLayout(sceneSize: sceneSize, boardSize: boardSize)
+        #expect(layout.cellSize > 0)
+        #expect(2 * BoardLayout.buttonWidth * layout.cellSize < sceneSize.width)
+        #expect(problem(in: layout) == nil)
     }
 
     @Test("Each cell centre, edge and corner maps to its own cell")
