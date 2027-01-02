@@ -424,8 +424,22 @@ public struct BoardLayout: Sendable {
               point.y >= frame.minY, point.y <= frame.maxY else {
             return nil
         }
-        let col = min(Int((point.x - frame.minX) / cellSize), boardSize - 1)
-        let row = min(Int((point.y - frame.minY) / cellSize), boardSize - 1)
-        return (row, col)
+        return (cellIndex(at: point.y, from: frame.minY), cellIndex(at: point.x, from: frame.minX))
+    }
+
+    private func cellIndex(at coordinate: CGFloat, from origin: CGFloat) -> Int {
+        // Compare against grid lines directly: subtracting the origin and dividing
+        // can round points on or immediately beside a line into the wrong cell.
+        var lower = 0
+        var upper = boardSize
+        while upper - lower > 1 {
+            let middle = lower + (upper - lower) / 2
+            if coordinate < origin + CGFloat(middle) * cellSize {
+                upper = middle
+            } else {
+                lower = middle
+            }
+        }
+        return lower
     }
 }

@@ -1458,6 +1458,25 @@ struct BoardLayoutTests {
         }
     }
 
+    @Test("Internal grid lines belong to the cell above and to the right")
+    func internalGridLines() throws {
+        let layout = BoardLayout(sceneSize: CGSize(width: 500, height: 500), boardSize: 5)
+        let origin = layout.boardOrigin
+        for index in 1..<layout.boardSize {
+            let offset = CGFloat(index) * layout.cellSize
+            let x = origin.x + offset
+            let y = origin.y + offset
+            let onLine = try #require(layout.cell(at: CGPoint(x: x, y: y)))
+            let left = try #require(layout.cell(at: CGPoint(x: x.nextDown, y: y)))
+            let below = try #require(layout.cell(at: CGPoint(x: x, y: y.nextDown)))
+            let aboveRight = try #require(layout.cell(at: CGPoint(x: x.nextUp, y: y.nextUp)))
+            #expect(onLine == (index, index))
+            #expect(left == (index, index - 1))
+            #expect(below == (index - 1, index))
+            #expect(aboveRight == (index, index))
+        }
+    }
+
     @Test("Random taps land on the cell whose square contains them")
     func randomTaps() {
         var rng = SplitMix(state: 0x7A95)
