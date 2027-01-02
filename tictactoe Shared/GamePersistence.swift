@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import os
 
 // MARK: - PersistedGame
 
@@ -110,7 +109,7 @@ extension Int {
 public enum StatsStore {
     public static let storageKey = "com.cascadiacollections.tictactoe.lifetimeStats.v1"
 
-    private static let log = Logger(
+    private static let log = CoreLogger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.cascadiacollections.tictactoe",
         category: "StatsStore"
     )
@@ -191,7 +190,7 @@ public enum StatsStore {
 public enum GamePersistence {
     public static let storageKey = "com.cascadiacollections.tictactoe.persistedGame.v1"
 
-    private static let log = Logger(
+    private static let log = CoreLogger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.cascadiacollections.tictactoe",
         category: "GamePersistence"
     )

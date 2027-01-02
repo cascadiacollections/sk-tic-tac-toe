@@ -123,6 +123,20 @@ jobs:
             echo "No Package.swift found, skipping SPM build"
           fi
 
+  test-spm-linux:
+    name: Swift Package Tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.4-jammy
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test the core package
+        # Swift 6.4's default SwiftBuild backend can fail while probing GNU ld.
+        run: swift test --build-system native
+
   dependency-review:
     name: Dependency Review
     runs-on: ubuntu-latest
