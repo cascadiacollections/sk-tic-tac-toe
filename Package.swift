@@ -23,7 +23,8 @@ let package = Package(
             exclude: [
                 "Assets.xcassets",
                 "GameScene.swift",
-                "MainMenuScene.swift"
+                "MainMenuScene.swift",
+                "SceneAccessibility.swift"
             ],
             sources: [
                 "BoardAccessibility.swift",

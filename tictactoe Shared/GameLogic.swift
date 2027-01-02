@@ -9,7 +9,19 @@
 import CoreGraphics // CGRect's geometry (minX, …) on Apple platforms; Foundation has it on Linux
 #endif
 import Foundation
+#if canImport(os)
 import os
+
+typealias CoreLogger = Logger
+#else
+// SwiftPM builds the game core without Apple's unified logging module on Linux.
+struct CoreLogger {
+    init(subsystem _: String, category _: String) {}
+    func debug(_: @autoclosure () -> String) {}
+    func info(_: @autoclosure () -> String) {}
+    func error(_: @autoclosure () -> String) {}
+}
+#endif
 
 // MARK: - Player
 
@@ -91,7 +103,7 @@ public enum MoveOutcome: Equatable, Sendable {
 /// or call from `await MainActor.run { }` in concurrent contexts.
 @MainActor
 public final class GameLogic {
-    private static let log = Logger(
+    private static let log = CoreLogger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.cascadiacollections.tictactoe",
         category: "GameLogic"
     )
