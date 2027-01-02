@@ -210,8 +210,6 @@ class GameScene: SKScene {
     // MARK: - HUD
 
     private func setupHUD() {
-        let boardDim = cellSize * CGFloat(boardSize)
-
         let indicator = SKLabelNode()
         indicator.fontName = "HelveticaNeue-Medium"
         indicator.fontSize = cellSize * 0.32
@@ -236,13 +234,13 @@ class GameScene: SKScene {
         addChild(score)
         scoreLabel = score
 
-        setupMenuButton(boardDim: boardDim)
-        setupUndoButton(boardDim: boardDim)
+        setupMenuButton()
+        setupUndoButton()
 
         updateHUD()
     }
 
-    private func setupMenuButton(boardDim: CGFloat) {
+    private func setupMenuButton() {
         let buttonWidth = cellSize * BoardLayout.buttonWidth
         let buttonHeight = cellSize * BoardLayout.buttonHeight
 
@@ -253,14 +251,14 @@ class GameScene: SKScene {
             size: CGSize(width: buttonWidth, height: buttonHeight)
         )
         container.position = CGPoint(
-            x: -boardDim / 2 + buttonWidth / 2,
+            x: -layout.buttonCenterOffset,
             y: layout.buttonRowY
         )
         addChild(container)
         menuButtonNode = container
     }
 
-    private func setupUndoButton(boardDim: CGFloat) {
+    private func setupUndoButton() {
         let buttonWidth = cellSize * BoardLayout.buttonWidth
         let buttonHeight = cellSize * BoardLayout.buttonHeight
 
@@ -271,7 +269,7 @@ class GameScene: SKScene {
             size: CGSize(width: buttonWidth, height: buttonHeight)
         )
         container.position = CGPoint(
-            x: boardDim / 2 - buttonWidth / 2,
+            x: layout.buttonCenterOffset,
             y: layout.buttonRowY
         )
         addChild(container)

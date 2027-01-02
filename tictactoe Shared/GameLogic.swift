@@ -382,11 +382,13 @@ public struct BoardLayout: Sendable {
     public static let hudAbove: CGFloat = 1.3
     /// Points the result's background pads past its text.
     public static let resultPadding: CGFloat = 10
+    // Two 1.35-cell buttons plus a gap, even when the board is only one or two cells wide.
+    private static let minimumButtonRowWidth: CGFloat = 3
 
     public let boardSize: Int
     public let sceneSize: CGSize
-    /// Side of one cell, sized so the board fits 90% of the width and the board
-    /// plus the HUD fit the height.
+    /// Side of one cell, sized so the board and button row fit 90% of the width
+    /// and the board plus the HUD fit the height.
     public let cellSize: CGFloat
 
     public init(sceneSize: CGSize, boardSize: Int) {
@@ -397,7 +399,7 @@ public struct BoardLayout: Sendable {
         let height = sceneSize.height.isFinite ? sceneSize.height : 0
         // Height: board (count cells) + the HUD above and, by symmetry, below,
         // plus the result's padding and a 2% margin at each edge.
-        let byWidth = width * 0.9 / count
+        let byWidth = width * 0.9 / max(count, Self.minimumButtonRowWidth)
         let byHeight = (height * 0.96 - 2 * Self.resultPadding) / (count + 2 * Self.hudAbove)
         cellSize = max(0, min(byWidth, byHeight))
     }
@@ -414,6 +416,11 @@ public struct BoardLayout: Sendable {
 
     public var statusRowY: CGFloat { boardDimension / 2 + cellSize * Self.statusRowOffset }
     public var buttonRowY: CGFloat { boardDimension / 2 + cellSize * Self.buttonRowOffset }
+    /// Horizontal distance from the scene centre to either HUD button centre.
+    var buttonCenterOffset: CGFloat {
+        let rowWidth = max(CGFloat(boardSize), Self.minimumButtonRowWidth)
+        return (rowWidth - Self.buttonWidth) * cellSize / 2
+    }
     public var scoreRowY: CGFloat { -(boardDimension / 2 + cellSize * Self.scoreRowOffset) }
     public var hintRowY: CGFloat { -(boardDimension / 2 + cellSize * Self.hintRowOffset) }
 
